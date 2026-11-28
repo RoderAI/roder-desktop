@@ -376,10 +376,9 @@ registry with an outbox and an admission check. The code is
 
 ## Supervision
 
-The app supervises a Roder's workers as the reference coordinator design does
-(`crates/engine/src/zappers/supervision.rs`). The code is
-`electron/roder-agents/supervision.ts` (deriving events, reports, the Activity
-update) and `events.ts` (the event store).
+The app supervises a Roder's workers as the reference coordinator design does.
+The code is `electron/roder-agents/supervision.ts` (deriving events, reports,
+the Activity update) and `events.ts` (the event store).
 
 **Events.** An event is `{id, threadId, kind, summary, issueId, at,
 acknowledged, notified, reported}` (`RoderEvent`). Kinds:
@@ -467,7 +466,7 @@ conversation to see them.
 
 ### Holds
 
-A worker's `hold` says who stopped it, as the reference design's `HoldSource` does:
+A worker's `hold` says who stopped it, as in the reference design:
 
 - `user`: the user stopped it, with `desktop/roders/workers/stop` or Stop in
   the worker's own thread (the host reports the renderer's `turn/interrupt`
