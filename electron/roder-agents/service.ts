@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { roderFilePaths, type RoderAgent, type RoderAgentDetail } from "../../src/types/roder-agents";
+import { roderFilePaths, type RoderAgent, type RoderAgentDetail, type RoderEvent } from "../../src/types/roder-agents";
 import { RODER_TURN_CONTEXT_START } from "../../src/lib/roder-turn-message";
 import { roderThreadInstructions } from "./brief";
 import {
@@ -24,7 +24,9 @@ import {
   loadRoderWorkerState,
   type StartWorkerThread,
 } from "./workers";
-import type { Issue } from "../../src/types/issues";
+import { createRoderEventStore } from "./events";
+import { RODER_NEEDS_INPUT_METHODS, activityUpdateMessage, createRoderSupervision } from "./supervision";
+import type { Issue, IssueActivity } from "../../src/types/issues";
 import type { IssuesService } from "../issues/service";
 
 type Options = {
@@ -32,12 +34,25 @@ type Options = {
   request: (method: string, params: unknown) => Promise<unknown>;
   notify?: () => void;
   sprites?: ReturnType<typeof createRoderAgentSpriteManager>;
-  /** The issue service a Roder's issue commands go through. */
-  issues?: Pick<IssuesService, "request">;
+  /** The issue service a Roder's issue commands and its workers' reports go through. */
+  issues?: Pick<IssuesService, "request"> & Partial<Pick<IssuesService, "report">>;
   /** Makes a worker's git worktree and thread; without it, delegation is refused. */
   startWorker?: StartWorkerThread;
 };
 type ObjectValue = Record<string, unknown>;
+
+/** What started a Roder run. */
+export type RoderRunSource = "manual" | "scheduled" | "interval" | "event";
+/**
+ * Decision D4: a wake for worker reports or the user's comments ("event")
+ * doesn't spend the daily run allowance, since maxConcurrentWorkers and
+ * maxFollowups already bound it; manual, scheduled and interval runs do. The
+ * run time limit applies to every run, and a paused Roder runs none.
+ */
+export function roderRunCountsAgainstBudget(source: RoderRunSource): boolean {
+  return source !== "event";
+}
+
 /** The sprite manager's limit on persona name and mission text. */
 const SPRITE_TEXT_MAX = 16000;
 /** `value` cut to at most `max` UTF-16 units without splitting a surrogate pair. */
@@ -115,6 +130,43 @@ export const roderAgentToolDefinitions = [
     parameters: roderIssueToolSchema,
   },
   {
+    name: "roder_events",
+    description:
+      "Read your Roder's events in full: worker thread reports (settled, failed, interrupted, needsInput) and the user's comments on your issues. Activity update turns deliver them; this lists every one you haven't acknowledged yet, oldest first. Handle each, then roder_acknowledge it. Send null (or omit) for any field you don't need.",
+    parameters: {
+      type: "object",
+      properties: {
+        roderId: { type: "string", description: "Your Roder id." },
+        threadId: nullable({ type: "string" }, "Only this worker thread's events. null or omitted lists every event."),
+        includeAcknowledged: nullable(
+          { type: "boolean" },
+          "true also lists events you already acknowledged. null, false or omitted lists only unacknowledged ones.",
+        ),
+      },
+      required: ["roderId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "roder_acknowledge",
+    description:
+      "Mark events as handled once you have acted on them (commented on the issue, followed up with the worker, asked the user). Acknowledged events leave roder_events and are not delivered again.",
+    parameters: {
+      type: "object",
+      properties: {
+        roderId: { type: "string", description: "Your Roder id." },
+        eventIds: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          description: "Event ids from an Activity update or roder_events.",
+        },
+      },
+      required: ["roderId", "eventIds"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "roder_wake_schedule",
     description:
       "Persist a future wake for your Roder. Only runs when the user has enabled proactive work; user budgets always apply.",
@@ -183,12 +235,34 @@ export function createRoderAgentService(options: Options) {
     if (!c) throw new Error("Roder not found");
     return c;
   }
+  // Worker reports, needs-input requests and the user's comments (events.ts, supervision.ts).
+  const events = createRoderEventStore(join(options.directory, "events"));
+  const supervision = createRoderSupervision({
+    request: options.request,
+    events,
+    issues: options.issues?.report ? (options.issues as Pick<IssuesService, "report">) : undefined,
+  });
   const workers = createRoderWorkers({
     request: options.request,
     startThread: options.startWorker,
     files,
     issues: options.issues,
     persist,
+    async onTurnSettled(roder, worker, params) {
+      // A report that can't be recorded must not keep the slot from the next delivery.
+      try {
+        await supervision.turnSettled(roder, worker, params);
+      } catch (error) {
+        roder.lastError = `Could not record a worker report: ${String(error)}`;
+      }
+    },
+    async onHoldReleased(roder, worker) {
+      try {
+        await supervision.released(roder, worker);
+      } catch (error) {
+        roder.lastError = `Could not resolve a worker's stop reports: ${String(error)}`;
+      }
+    },
   });
   // What each Roder's thread was sent last (turn-prompt.ts).
   const turns = createRoderTurnLedgers(join(options.directory, "turns"));
@@ -216,8 +290,20 @@ export function createRoderAgentService(options: Options) {
       files: await files.list(c.id),
     });
   }
-  /** The turn for `message`: the brief and the board first, afterwards only what changed. Records what was sent. */
-  async function composeTurn(c: RoderAgent, message: string, heading?: string): Promise<string> {
+  /**
+   * The turn for `message`: the brief and the board first, afterwards only
+   * what changed, and an Activity update for `delivered` events. Records what was sent.
+   */
+  async function composeTurn(
+    c: RoderAgent,
+    message: string,
+    heading?: string,
+    delivered: RoderEvent[] = [],
+  ): Promise<string> {
+    const sent = new Set(delivered.map((event) => event.id));
+    const unacknowledged = (await events.list(c.id)).filter(
+      (event) => !event.acknowledged && !sent.has(event.id),
+    ).length;
     const turn = composeRoderTurn({
       roder: c,
       previous: await turns.read(c.id, c.threadId),
@@ -229,6 +315,7 @@ export function createRoderAgentService(options: Options) {
       },
       message,
       heading,
+      events: { delivered, unacknowledged },
     });
     await turns.write(c.id, turn.ledger);
     return turn.text;
@@ -317,10 +404,15 @@ export function createRoderAgentService(options: Options) {
       ...(c.active?.turnId ? { turnId: c.active.turnId } : {}),
     });
   }
-  async function run(c: RoderAgent, reason: string, wakeIds: string[] = []) {
+  async function run(
+    c: RoderAgent,
+    reason: string,
+    { source, wakeIds = [], delivered = [] }: { source: RoderRunSource; wakeIds?: string[]; delivered?: RoderEvent[] },
+  ) {
     c.runs = c.runs.filter((at) => at > Date.now() - 86400000);
     if (c.active) throw new Error("Roder already has an active run");
-    if (c.runs.length >= c.maxRunsPerDay) throw new Error("Daily run budget reached (rolling 24 hours)");
+    const counts = roderRunCountsAgainstBudget(source);
+    if (counts && c.runs.length >= c.maxRunsPerDay) throw new Error("Daily run budget reached (rolling 24 hours)");
     const snapshot = await thread(c);
     const status = object(snapshot.status);
     if (status.type !== "idle") throw new Error("Roder thread is busy; waiting for its current turn");
@@ -336,17 +428,22 @@ export function createRoderAgentService(options: Options) {
       c.lastError = `Native memory recall unavailable: ${String(error)}`;
     }
     c.active = { turnId: null, startedAt: Date.now() };
-    c.runs.push(Date.now());
+    if (counts) c.runs.push(Date.now());
     c.lastRunAt = Date.now();
     const consumedWakes = new Set(wakeIds);
     c.wakes = c.wakes.filter((w) => !consumedWakes.has(w.id));
+    const deliveredIds = delivered.map((event) => event.id);
+    // Marked before the turn starts, so a restart can't deliver them twice; undone if it doesn't start.
+    await events.notified(c.id, deliveredIds);
     await persist();
     try {
-      const turn = await composeTurn(
-        c,
-        `Roder wake: ${reason}\n\nNobody typed this: the app woke you. Review progress against your purpose and your board, do bounded useful work, record durable decisions in ${RODER_NOTES_FILE} with roder_command writeFile, and schedule a wake only when useful. Do not claim to run while the desktop is closed.`,
-        "Wake",
-      );
+      const turn = delivered.length
+        ? await composeTurn(c, activityUpdateMessage(delivered), "Activity update", delivered)
+        : await composeTurn(
+            c,
+            `Roder wake: ${reason}\n\nNobody typed this: the app woke you. Review progress against your purpose and your board, do bounded useful work, record durable decisions in ${RODER_NOTES_FILE} with roder_command writeFile, and schedule a wake only when useful. Do not claim to run while the desktop is closed.`,
+            "Wake",
+          );
       const result = object(
         await options.request("turn/start", {
           threadId: c.threadId,
@@ -363,10 +460,33 @@ export function createRoderAgentService(options: Options) {
     } catch (error) {
       // The turn may never have reached the thread, so its next one starts over.
       await turns.forget(c.id).catch(() => {});
+      // Its events go out again once the Roder is resumed.
+      await events.notified(c.id, deliveredIds, false).catch(() => {});
       c.lastError = `Run start is uncertain; paused for recovery: ${String(error)}`;
       c.enabled = false;
       await persist();
       throw error;
+    }
+  }
+  /**
+   * Wake an enabled, idle Roder with one Activity update carrying every event
+   * not yet delivered. While it runs, or while it is paused, events wait and
+   * go out together on the next pass. Returns whether a turn started.
+   */
+  async function deliverEvents(c: RoderAgent): Promise<boolean> {
+    if (!running || !c.enabled || c.active) return false;
+    const pending = await supervision.pending(c);
+    if (!pending.length) return false;
+    if (object((await thread(c)).status).type !== "idle") return false;
+    await run(c, "Activity update", { source: "event", delivered: pending });
+    return true;
+  }
+  /** `deliverEvents`, with a failure recorded on the Roder instead of thrown. */
+  async function tryDeliverEvents(c: RoderAgent): Promise<void> {
+    try {
+      await deliverEvents(c);
+    } catch (error) {
+      c.lastError = String(error);
     }
   }
   async function tick() {
@@ -375,6 +495,7 @@ export function createRoderAgentService(options: Options) {
       for (const c of roderAgents) {
         try {
           await workers.reconcile(c);
+          await supervision.catchUp(c);
           if (c.active) {
             const snapshot = await thread(c);
             if (object(snapshot.status).type === "idle") c.active = null;
@@ -385,14 +506,14 @@ export function createRoderAgentService(options: Options) {
             }
           }
           if (!c.enabled || c.active) continue;
+          if (await deliverEvents(c)) continue;
           const due = c.wakes.filter((w) => w.at <= Date.now());
           const intervalDue = c.intervalMinutes > 0 && Date.now() - (c.lastRunAt ?? 0) >= c.intervalMinutes * 60000;
           if (!due.length && !intervalDue) continue;
-          await run(
-            c,
-            due.length ? due.map((w) => w.reason).join("\n") : "Scheduled check-in",
-            due.map((w) => w.id),
-          );
+          await run(c, due.length ? due.map((w) => w.reason).join("\n") : "Scheduled check-in", {
+            source: due.length ? "scheduled" : "interval",
+            wakeIds: due.map((w) => w.id),
+          });
         } catch (error) {
           c.lastError = String(error);
         }
@@ -513,6 +634,7 @@ export function createRoderAgentService(options: Options) {
         return options.sprites.retry(persona, params.provider === "openai" ? "openai" : "codex");
       }
       if (method === "desktop/roders/read") return detail(c);
+      if (method === "desktop/roders/events") return { events: (await events.list(c.id)).slice(-200) };
       if (method === "desktop/roders/files/list") return { files: await files.list(c.id) };
       if (method === "desktop/roders/files/read") return readFileOrGuide(c, params.path, params.version);
       if (method === "desktop/roders/files/history") return { versions: await files.history(c.id, params.path) };
@@ -562,6 +684,8 @@ export function createRoderAgentService(options: Options) {
         Object.assign(c, next);
         await workers.pump(c);
         if (params.enabled === false && c.active) await interrupt(c);
+        // Resuming delivers what arrived while the Roder was paused.
+        if (params.enabled === true) await tryDeliverEvents(c);
       } else if (method === "desktop/roders/schedule") schedule(c, params);
       else if (method === "desktop/roders/cancelWake") c.wakes = c.wakes.filter((w) => w.id !== params.wakeId);
       else if (method === "desktop/roders/workers/message") {
@@ -572,7 +696,7 @@ export function createRoderAgentService(options: Options) {
         await workers.pump(c);
       } else if (method === "desktop/roders/workers/release") await workers.release(c, params.threadId);
       else if (method === "desktop/roders/run")
-        await run(c, text(params.reason ?? "User requested check-in", "reason", 2000));
+        await run(c, text(params.reason ?? "User requested check-in", "reason", 2000), { source: "manual" });
       else if (method === "desktop/roders/compact") {
         if (c.active) throw new Error("Wait for the active run before compacting");
         const snapshot = await thread(c);
@@ -604,7 +728,7 @@ export function createRoderAgentService(options: Options) {
     const found = await serial(async () => {
       const current = workers.find(roderAgents, threadId);
       if (current) {
-        workers.userTurn(current.roder, current.worker);
+        await workers.userTurn(current.roder, current.worker);
         await persist();
       }
       return current;
@@ -612,6 +736,37 @@ export function createRoderAgentService(options: Options) {
     return found ? workers.context(found.roder, found.worker) : null;
   }
   return {
+    /**
+     * The user commented on an issue (IssuesService `onUserComment`). On a
+     * Roder's board that is an event, and it wakes the Roder like a worker
+     * report does (decision D4: it doesn't spend the run allowance).
+     */
+    async onUserComment(comment: { issue: Issue; project: { roderThreadId?: string | null }; entry: IssueActivity }) {
+      const roderThreadId = comment.project.roderThreadId;
+      if (!roderThreadId || !roderAgents.some((entry) => entry.threadId === roderThreadId)) return;
+      await serial(async () => {
+        const c = roderAgents.find((entry) => entry.threadId === roderThreadId);
+        if (!c) return;
+        await supervision.userComment(c, comment.issue, comment.entry);
+        await tryDeliverEvents(c);
+        await persist();
+        options.notify?.();
+      });
+    },
+    /**
+     * The user stopped a turn from a thread's own view (the renderer's
+     * `turn/interrupt`). For a worker that is a user hold: the Roder can't
+     * message it automatically until the user does.
+     */
+    async userInterrupted(threadId: unknown) {
+      if (!workers.find(roderAgents, threadId)) return;
+      await serial(async () => {
+        const found = workers.find(roderAgents, threadId);
+        if (!found) return;
+        workers.userStopped(found.worker);
+        await persist();
+      });
+    },
     /** The permission mode for a worker thread's turns (decision D7); undefined for other threads. */
     policyModeForThread(threadId: unknown) {
       return workers.find(roderAgents, threadId)?.roder.workerPolicyMode;
@@ -774,8 +929,10 @@ export function createRoderAgentService(options: Options) {
         const c = roderAgents.find((entry) => entry.threadId === compacted);
         if (c) await serial(() => turns.forget(c.id));
       }
+      const needsInput = (RODER_NEEDS_INPUT_METHODS as readonly string[]).includes(method);
       const forWorker =
-        method === "turn/started" && !!workers.find(roderAgents, (value as ObjectValue | null)?.threadId);
+        (method === "turn/started" || needsInput) &&
+        !!workers.find(roderAgents, (value as ObjectValue | null)?.threadId);
       if (
         method !== "turn/completed" &&
         !forWorker &&
@@ -784,7 +941,19 @@ export function createRoderAgentService(options: Options) {
         return;
       return serial(async () => {
         const params = object(value);
-        await workers.onNotification(roderAgents, method, params);
+        // Roders that may have something to deliver now.
+        const wake = new Set<RoderAgent>();
+        const changed = await workers.onNotification(roderAgents, method, params);
+        if (changed && method === "turn/completed") wake.add(changed);
+        const waiting = needsInput ? workers.find(roderAgents, params.threadId) : null;
+        if (waiting) {
+          try {
+            await supervision.needsInput(waiting.roder, waiting.worker, method, params);
+            wake.add(waiting.roder);
+          } catch (error) {
+            waiting.roder.lastError = `Could not record a worker's input request: ${String(error)}`;
+          }
+        }
         for (const c of roderAgents) {
           if (params.threadId === c.threadId) {
             if (
@@ -793,6 +962,8 @@ export function createRoderAgentService(options: Options) {
               (!c.active.turnId || object(params.turn).id === c.active.turnId)
             )
               c.active = null;
+            // Events that arrived during the turn go out now that it ended.
+            if (method === "turn/completed") wake.add(c);
             continue;
           }
           if (
@@ -803,6 +974,7 @@ export function createRoderAgentService(options: Options) {
           )
             schedule(c, { at: Date.now(), reason: `Event: ${method}` });
         }
+        for (const c of wake) await tryDeliverEvents(c);
         await persist();
       });
     },
@@ -879,6 +1051,47 @@ export function createRoderAgentService(options: Options) {
           return result;
         }
         if (name === "roder_issue") return commands.issue(c, params);
+        if (name === "roder_events" || name === "roder_acknowledge") {
+          if (params.roderId !== c.id)
+            throw new Error(
+              `roderId must be this thread's Roder id, "${c.id}": send that id. A Roder acts only on itself`,
+            );
+          const all = await events.list(c.id);
+          if (name === "roder_events") {
+            if (params.threadId !== undefined && typeof params.threadId !== "string")
+              throw new Error("threadId must be a worker's thread id, or null for every event");
+            const listed = all.filter(
+              (event) =>
+                (params.includeAcknowledged === true || !event.acknowledged) &&
+                (params.threadId === undefined || event.threadId === params.threadId),
+            );
+            return {
+              roderId: c.id,
+              unacknowledged: all.filter((event) => !event.acknowledged).length,
+              events: listed.map(({ notified: _notified, reported: _reported, ...event }) => event),
+            };
+          }
+          const given = typeof params.eventIds === "string" ? [params.eventIds] : params.eventIds;
+          if (!Array.isArray(given) || !given.length || !given.every((id) => typeof id === "string" && id.trim()))
+            throw new Error(
+              'eventIds must be a list of event ids from an Activity update or roder_events, such as ["3f2a…"]',
+            );
+          const ids = [...new Set(given.map((id: string) => id.trim()))];
+          const known = new Map(all.map((event) => [event.id, event]));
+          const fresh = ids.filter((id) => known.has(id) && !known.get(id)!.acknowledged);
+          await events.acknowledge(c.id, fresh);
+          options.notify?.();
+          const unknown = ids.filter((id) => !known.has(id));
+          return {
+            acknowledged: fresh,
+            alreadyAcknowledged: ids.filter((id) => known.get(id)?.acknowledged),
+            unknown,
+            remaining: all.filter((event) => !event.acknowledged && !fresh.includes(event.id)).length,
+            ...(unknown.length
+              ? { note: `No event has the id ${unknown.join(", ")}; read your events with roder_events {roderId}.` }
+              : {}),
+          };
+        }
         if (name === "roder_wake_schedule") {
           schedule(c, params);
           await persist();

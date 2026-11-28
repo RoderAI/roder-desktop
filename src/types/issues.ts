@@ -35,9 +35,12 @@ export type IssueActivity = {
   createdAt: string;
   /** The actor resolved against the project: its Roder thread reads as `roder`. */
   actor: IssueOwner;
-  kind: "created" | "updated" | "comment" | "question" | "pullRequest" | "thread" | "closed";
+  kind: "created" | "updated" | "comment" | "question" | "pullRequest" | "thread" | "closed" | "report";
   text: string;
-  /** For a question: the thread that held the issue when it was asked. */
+  /**
+   * For a question: the thread that held the issue when it was asked. For a
+   * report: the worker thread it came from (its `id` is the Roder event's id).
+   */
   threadId?: string;
   changes?: IssueChange[];
 };
