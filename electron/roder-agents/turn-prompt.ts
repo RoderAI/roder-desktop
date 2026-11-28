@@ -1,6 +1,5 @@
-// What each Roder turn carries, modelled on Zuse's coordinator turns
-// (crates/engine/src/zappers/turn_prompt.rs). No turn carries the full state:
-// a conversation's first turn has the brief and a few lines about the board,
+// What each Roder turn carries. No turn carries the full state: a
+// conversation's first turn has the brief and a few lines about the board,
 // later ones only what changed since the previous turn, and the Roder reads
 // more with roder_issue and roder_files. The brief rides again only when it
 // changes. What was sent is kept per thread in a ledger, so a restart never
@@ -24,7 +23,7 @@ import {
   roderFileExcerpt,
 } from "./files";
 
-/** Most lines a turn lists before pointing at roder_issue for the rest (Zuse MAX_LINES). */
+/** Most lines a turn lists before pointing at roder_issue for the rest, so a busy board can't crowd out the turn. */
 export const RODER_TURN_MAX_LINES = 12;
 const TITLE_MAX_CHARS = 160;
 
