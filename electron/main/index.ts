@@ -88,7 +88,11 @@ import type { AgentBackendId, ExternalAgentBackendId } from "../roder/desktop-ba
 import { DesktopAgentTools } from "../agents/desktop-agent-tools";
 import { IssuesService } from "../issues/service";
 import { handleIssueToolCall, issueToolDefinitions } from "../issues/tools";
-import { roderAgentToolDefinitions, createRoderAgentService } from "../roder-agents/service";
+import {
+  roderAgentLegacyToolDefinitions,
+  roderAgentToolDefinitions,
+  createRoderAgentService,
+} from "../roder-agents/service";
 import { roderWorkerThreadStarter } from "../roder-agents/workers";
 import {
   createRoderAgentFromTool,
@@ -1000,6 +1004,14 @@ function getDesktopAgentTools(): DesktopAgentTools {
       })),
       ...roderAgentToolDefinitions.map((tool) => ({
         ...tool,
+        execute: async (args: unknown, context: { threadId: string }) => {
+          await startRoderAgents();
+          return getRoderAgentService().handleTool(tool.name, args, context);
+        },
+      })),
+      ...roderAgentLegacyToolDefinitions.map((tool) => ({
+        ...tool,
+        advertised: false as const,
         execute: async (args: unknown, context: { threadId: string }) => {
           await startRoderAgents();
           return getRoderAgentService().handleTool(tool.name, args, context);

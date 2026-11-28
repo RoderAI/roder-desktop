@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
+  issueAnswerDeliveryStates,
   issueOutcomes,
   issuePriorities,
   issueStatuses,
   type Issue,
   type IssueActivity,
   type IssueActor,
+  type IssueAnswerDelivery,
   type IssueChange,
   type IssueOwner,
   type IssueProject,
@@ -58,6 +60,15 @@ export type IssueReport = {
   text: string;
   /** Block the issue and hand it to the Roder (a failed turn or a "Status: blocked" report). */
   block: boolean;
+};
+
+/** A routed answer's new delivery state (`IssuesService.answerDelivery`). */
+export type IssueAnswerDeliveryUpdate = {
+  issueId: string;
+  /** The user's comment that answers the question. */
+  entryId: string;
+  state: IssueAnswerDelivery["state"];
+  reason?: string | null;
 };
 
 type Options = {
@@ -126,6 +137,16 @@ function normalize(issue: Issue): void {
 function handBack(issue: Issue): IssueOwner {
   const threadId = issue.threadIds.at(-1);
   return threadId ? { type: "thread", threadId } : { type: "roder" };
+}
+
+/**
+ * The thread a user's answer goes to: the one that held the issue when the
+ * newest question was asked, while it is still linked. Null when the question
+ * belongs to the Roder (or nobody), or the thread left the issue.
+ */
+function askingThread(issue: Issue): string | null {
+  const question = issue.activity.findLast((entry) => entry.kind === "question");
+  return question?.threadId && issue.threadIds.includes(question.threadId) ? question.threadId : null;
 }
 
 /** An owning thread is a linked thread. */
@@ -232,6 +253,50 @@ export class IssuesService {
     const result = this.queue.then(() => this.applyReport(input));
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Move a routed answer's delivery state on. An answer that is held or
+   * cancelled hands the issue to the Roder, with the reason in its activity,
+   * when the thread it was meant for still owns it. Setting the state it
+   * already has changes nothing. Returns null when the comment is gone.
+   */
+  answerDelivery(input: IssueAnswerDeliveryUpdate): Promise<{ issue: Issue | null }> {
+    const result = this.queue.then(() => this.applyAnswerDelivery(input));
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async applyAnswerDelivery(input: IssueAnswerDeliveryUpdate): Promise<{ issue: Issue | null }> {
+    const state = oneOf(input.state, issueAnswerDeliveryStates, "delivery state");
+    const reason = input.reason ? text(input.reason, "reason", true, 2_000) : undefined;
+    const db = await this.load();
+    const issue = db.issues.find((entry) => entry.id === input.issueId);
+    const entry = issue?.activity.find((item) => item.id === input.entryId && item.kind === "comment");
+    if (!issue || !entry?.delivery) return { issue: null };
+    if (entry.delivery.state === state && entry.delivery.reason === reason) return { issue };
+    const threadId = entry.delivery.threadId;
+    entry.delivery = { state, threadId, ...(reason ? { reason } : {}) };
+    const now = new Date().toISOString();
+    issue.updatedAt = now;
+    const missed = state === "held" || state === "cancelled";
+    if (missed && !terminal(issue.status) && issue.owner.type === "thread" && issue.owner.threadId === threadId) {
+      const before = issue.status;
+      issue.owner = { type: "roder" };
+      normalize(issue);
+      const changes: IssueChange[] = [{ field: "owner", before: threadId, after: "roder" }];
+      if (issue.status !== before) changes.push({ field: "status", before, after: issue.status });
+      issue.activity.push({
+        id: randomUUID(),
+        createdAt: now,
+        actor: { type: "roder" },
+        kind: "updated",
+        text: `Answer ${state} from thread ${threadId}${reason ? `: ${reason}` : ""} · Owner: Roder`,
+        changes,
+      });
+    }
+    await this.save(db);
+    return { issue };
   }
 
   private async applyReport(input: IssueReport): Promise<{ issues: Issue[] }> {
@@ -555,13 +620,24 @@ export class IssuesService {
       const body = text(p.text, "text", true, 65_536);
       const before = structuredClone(issue);
       // A person answering an issue that waits on them hands it back: to the
-      // newest linked thread, else to the Roder.
+      // thread that asked, else the newest linked thread, else the Roder. On a
+      // Roder's board the answer is also delivered to the thread that asked;
+      // the Roder service moves `delivery` on from queued.
+      let delivery: IssueAnswerDelivery | undefined;
       if (!agent && issue.status === "needs_you") {
-        issue.owner = handBack(issue);
+        const asking = askingThread(issue);
+        issue.owner = asking ? { type: "thread", threadId: asking } : handBack(issue);
         normalize(issue);
+        const roderBoard = !!db.projects.find((entry) => entry.id === issue.projectId)?.roderThreadId;
+        if (asking && roderBoard) delivery = { state: "queued", threadId: asking };
       }
       const changes = lifecycleChanges(before, issue);
-      record(issue, { kind: "comment", text: body, ...(changes.length ? { changes } : {}) });
+      record(issue, {
+        kind: "comment",
+        text: body,
+        ...(changes.length ? { changes } : {}),
+        ...(delivery ? { delivery } : {}),
+      });
       const result = await issueResult(issue);
       if (!agent && this.options.onUserComment) {
         const project = db.projects.find((entry) => entry.id === issue.projectId);

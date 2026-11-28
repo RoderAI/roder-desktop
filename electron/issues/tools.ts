@@ -143,7 +143,7 @@ export const issueToolDefinitions = [
   tool(
     "issues_ask_user",
     "desktop/issues/askUser",
-    "Hand an open issue to the user with a question: the user becomes the owner and the status needs_you. Their reply hands it back to the newest linked thread, else the Roder.",
+    "Hand an open issue to the user with a question: the user becomes the owner and the status needs_you. Their reply hands it back to the thread that held the issue when asked, else the newest linked thread, else the Roder.",
     { id: string, question: string, recommendation: optionalString },
     ["id", "question"],
   ),

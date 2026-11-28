@@ -16,6 +16,10 @@
 // Supervision (supervision.ts) plugs in at `onTurnSettled`, called once a
 // worker's turn ends and before the pump hands the slot to the next delivery,
 // and at `onHoldReleased`, called when a held worker runs again.
+//
+// A user's answer routed to the worker that asked (answers.ts) is a `message`
+// delivery whose id is `<commentId>:answer`. It is checked again just before
+// it goes out; `onAnswer` hears when it was sent or dropped.
 import { randomUUID } from "node:crypto";
 import type { Issue } from "../../src/types/issues";
 import {
@@ -68,7 +72,31 @@ type Options = {
   onTurnSettled?: (roder: RoderAgent, worker: RoderWorker, params: ObjectValue) => Promise<void> | void;
   /** A held worker started a turn again: its hold was cleared. */
   onHoldReleased?: (roder: RoderAgent, worker: RoderWorker) => Promise<void> | void;
+  /** A routed answer's delivery went out (with the turn it started, if known) or was dropped (with why). */
+  onAnswer?: (roder: RoderAgent, change: RoderAnswerChange) => Promise<void> | void;
 };
+
+export type RoderAnswerChange =
+  | { commentId: string; threadId: string; state: "sent"; turnId: string | null }
+  | { commentId: string; threadId: string; state: "cancelled"; reason: string };
+
+const ANSWER_SUFFIX = ":answer";
+/** The outbox id of the delivery that carries the answer in comment `commentId`. */
+export const roderAnswerDeliveryId = (commentId: string) => `${commentId}${ANSWER_SUFFIX}`;
+/** The comment a delivery carries the answer from, or null for any other delivery. */
+export const roderAnswerCommentId = (delivery: Pick<RoderWorkerDelivery, "id" | "kind">): string | null =>
+  delivery.kind === "message" && delivery.id.endsWith(ANSWER_SUFFIX)
+    ? delivery.id.slice(0, -ANSWER_SUFFIX.length)
+    : null;
+
+/** Why a worker can't take an answer now, or null when it can. */
+export function roderAnswerBlocked(worker: RoderWorker | undefined, threadId: string): string | null {
+  if (!worker) return `thread ${threadId} is no longer one of the Roder's workers`;
+  if (worker.hold === "user") return `the user stopped thread ${threadId}; only they can restart it`;
+  if (worker.hold === "roder") return `the Roder stopped thread ${threadId}`;
+  if (worker.hold === "thread") return `thread ${threadId} failed or stopped by itself and is held`;
+  return null;
+}
 
 function object(value: unknown, label: string): ObjectValue {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`Invalid ${label}`);
@@ -188,9 +216,15 @@ export function createRoderWorkers(options: Options) {
     for (const worker of roder.workers) worker.queuePosition = waiting.get(worker.threadId) ?? null;
   }
 
-  function enqueue(roder: RoderAgent, worker: RoderWorker, kind: RoderWorkerDelivery["kind"], text: string) {
+  function enqueue(
+    roder: RoderAgent,
+    worker: RoderWorker,
+    kind: RoderWorkerDelivery["kind"],
+    text: string,
+    id: string = randomUUID(),
+  ) {
     roder.outbox.push({
-      id: randomUUID(),
+      id,
       threadId: worker.threadId,
       kind,
       text,
@@ -228,13 +262,34 @@ export function createRoderWorkers(options: Options) {
     roder.outbox = roder.outbox.filter((entry) => entry !== delivery);
   };
 
+  /** Drop deliveries that will never go out; an answer among them is cancelled with `reason`. */
+  async function drop(roder: RoderAgent, deliveries: RoderWorkerDelivery[], reason: string) {
+    for (const delivery of deliveries) {
+      remove(roder, delivery);
+      const commentId = roderAnswerCommentId(delivery);
+      if (commentId)
+        await options.onAnswer?.(roder, { commentId, threadId: delivery.threadId, state: "cancelled", reason });
+    }
+  }
+
+  async function sent(roder: RoderAgent, delivery: RoderWorkerDelivery, turnId: string | null) {
+    remove(roder, delivery);
+    const commentId = roderAnswerCommentId(delivery);
+    if (commentId) await options.onAnswer?.(roder, { commentId, threadId: delivery.threadId, state: "sent", turnId });
+  }
+
   async function threadSnapshot(threadId: string, includeTurns: boolean) {
     const result = object(await options.request("thread/read", { threadId, includeTurns }), "thread/read result");
     if (!result.thread) throw new Error(`Worker thread ${threadId} is missing`);
     const thread = object(result.thread, "thread");
+    const turns = Array.isArray(thread.turns) ? (thread.turns as unknown[]) : [];
     return {
       idle: object(thread.status, "thread status").type === "idle",
-      turns: Array.isArray(thread.turns) ? thread.turns.length : 0,
+      turns: turns.length,
+      turnId: (at: number) => {
+        const turn = turns[at] as ObjectValue | undefined;
+        return typeof turn?.id === "string" ? turn.id : null;
+      },
     };
   }
 
@@ -243,7 +298,7 @@ export function createRoderWorkers(options: Options) {
     const snapshot = await threadSnapshot(worker.threadId, true);
     if (delivery.phase === "sending" && delivery.turnsBefore !== null && snapshot.turns > delivery.turnsBefore) {
       // An earlier attempt reached the thread before its result was recorded.
-      remove(roder, delivery);
+      await sent(roder, delivery, snapshot.turnId(delivery.turnsBefore));
       worker.state = snapshot.idle ? "idle" : "running";
       return true;
     }
@@ -256,8 +311,9 @@ export function createRoderWorkers(options: Options) {
     delivery.turnsBefore = snapshot.turns;
     delivery.attempts++;
     await options.persist();
+    let started: unknown;
     try {
-      await options.request("turn/start", {
+      started = await options.request("turn/start", {
         threadId: worker.threadId,
         input: [{ type: "text", text: delivery.text }],
         developerContext: await context(roder, worker),
@@ -265,12 +321,16 @@ export function createRoderWorkers(options: Options) {
     } catch (error) {
       worker.lastError = `Could not deliver to the worker (attempt ${delivery.attempts} of ${RODER_DELIVERY_ATTEMPTS}): ${message(error)}`;
       if (delivery.attempts >= RODER_DELIVERY_ATTEMPTS) {
-        remove(roder, delivery);
+        await drop(roder, [delivery], `the app could not deliver it: ${message(error)}`);
         if (worker.state === "queued") worker.state = "idle";
       }
       return false;
     }
-    remove(roder, delivery);
+    const turnId =
+      started && typeof started === "object" && typeof (started as ObjectValue).turnId === "string"
+        ? ((started as ObjectValue).turnId as string)
+        : null;
+    await sent(roder, delivery, turnId);
     worker.state = "running";
     worker.lastError = null;
     return true;
@@ -282,7 +342,13 @@ export function createRoderWorkers(options: Options) {
     for (const delivery of roder.outbox) {
       const worker = roder.workers.find((entry) => entry.threadId === delivery.threadId);
       if (!worker) {
-        remove(roder, delivery);
+        await drop(roder, [delivery], roderAnswerBlocked(worker, delivery.threadId)!);
+        continue;
+      }
+      // The same checks as when the answer was routed, just before it goes out.
+      const blocked = roderAnswerCommentId(delivery) ? roderAnswerBlocked(worker, worker.threadId) : null;
+      if (blocked) {
+        await drop(roder, [delivery], blocked);
         continue;
       }
       if (delivery.kind === "stop") {
@@ -310,7 +376,7 @@ export function createRoderWorkers(options: Options) {
         delivery.attempts++;
         worker.lastError = `Could not deliver to the worker (attempt ${delivery.attempts} of ${RODER_DELIVERY_ATTEMPTS}): ${message(error)}`;
         if (delivery.attempts >= RODER_DELIVERY_ATTEMPTS) {
-          remove(roder, delivery);
+          await drop(roder, [delivery], `the app could not reach the thread: ${message(error)}`);
           if (worker.state === "queued") worker.state = "idle";
         }
         waiting.add(worker.threadId);
@@ -420,6 +486,19 @@ export function createRoderWorkers(options: Options) {
       return worker;
     },
 
+    /**
+     * Queue the user's answer to a worker that asked, as delivery
+     * `<commentId>:answer`. It is the user's message: it resets the follow-up
+     * count. Queuing the same comment again changes nothing. The caller checks
+     * `roderAnswerBlocked` first.
+     */
+    answer(roder: RoderAgent, worker: RoderWorker, commentId: string, text: string): void {
+      const id = roderAnswerDeliveryId(commentId);
+      if (roder.outbox.some((entry) => entry.id === id)) return;
+      worker.followups = 0;
+      enqueue(roder, worker, "message", string(text, "answer", OBJECTIVE_MAX), id);
+    },
+
     /** The user stopped a worker's turn from its own thread: only they can restart it. */
     userStopped(worker: RoderWorker): void {
       worker.hold = "user";
@@ -430,7 +509,11 @@ export function createRoderWorkers(options: Options) {
       const worker = requireWorker(roder, threadId);
       // A stop by the user outranks one by the Roder.
       worker.hold = worker.hold === "user" ? "user" : by;
-      roder.outbox = roder.outbox.filter((entry) => entry.threadId !== worker.threadId);
+      await drop(
+        roder,
+        roder.outbox.filter((entry) => entry.threadId === worker.threadId),
+        roderAnswerBlocked(worker, worker.threadId)!,
+      );
       if (worker.state === "running") enqueue(roder, worker, "stop", "");
       else worker.state = "idle";
       markQueue(roder);
@@ -442,7 +525,11 @@ export function createRoderWorkers(options: Options) {
     async release(roder: RoderAgent, threadId: unknown): Promise<RoderWorker> {
       const worker = requireWorker(roder, threadId);
       roder.workers = roder.workers.filter((entry) => entry !== worker);
-      roder.outbox = roder.outbox.filter((entry) => entry.threadId !== worker.threadId);
+      await drop(
+        roder,
+        roder.outbox.filter((entry) => entry.threadId === worker.threadId),
+        `thread ${worker.threadId} was released from the Roder`,
+      );
       markQueue(roder);
       await options.persist();
       return worker;
