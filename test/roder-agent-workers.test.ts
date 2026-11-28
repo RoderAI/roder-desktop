@@ -547,6 +547,7 @@ test("workers, queue and limits survive a restart; older records get the default
     workerPolicyMode: "bypass",
     workers: [],
     outbox: [],
+    answers: [],
   });
 });
 

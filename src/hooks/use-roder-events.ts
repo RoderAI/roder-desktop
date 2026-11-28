@@ -7,7 +7,7 @@ import type { RoderEvent } from "@/types/roder-agents";
 /** The worker events among a Roder's events, in the shape the Threads and Overview tabs take. */
 export function roderWorkerEvents(events: RoderEvent[]): RoderWorkerEvent[] {
   return events.flatMap((event) =>
-    event.threadId !== null && event.kind !== "userComment"
+    event.threadId !== null && event.kind !== "userComment" && event.kind !== "answerHeld"
       ? [
           {
             id: event.id,

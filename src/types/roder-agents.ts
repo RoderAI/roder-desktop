@@ -32,6 +32,8 @@ export type RoderAgent = {
   workers: RoderWorker[];
   /** Worker deliveries not yet made, oldest first. */
   outbox: RoderWorkerDelivery[];
+  /** The user's answers routed to the worker that asked, oldest first. */
+  answers: RoderAnswer[];
 };
 
 export const roderWorkerPolicyModes = ["bypass", "accept_all", "default"] as const;
@@ -73,10 +75,11 @@ export type RoderWorkerHold = (typeof roderWorkerHolds)[number];
 /**
  * Something the Roder should know about, modelled on the reference design's `ZapperEvent`.
  * Worker events come from a worker thread's turns; `userComment` from the user
- * commenting on an issue on the Roder's board. Ids are hashes of their inputs,
+ * commenting on an issue on the Roder's board; `answerHeld` from a routed
+ * answer that was dropped before it reached its thread. Ids are hashes of their inputs,
  * so the same turn or comment is recorded once.
  */
-export const roderEventKinds = ["settled", "failed", "interrupted", "needsInput", "userComment"] as const;
+export const roderEventKinds = ["settled", "failed", "interrupted", "needsInput", "userComment", "answerHeld"] as const;
 export type RoderEventKind = (typeof roderEventKinds)[number];
 export type RoderEvent = {
   id: string;
@@ -107,6 +110,27 @@ export type RoderWorkerDelivery = {
   /** The thread's turn count before sending, to tell whether a `sending` delivery arrived. */
   turnsBefore: number | null;
   attempts: number;
+};
+
+/**
+ * A user's answer on an issue, routed to the worker thread that asked
+ * (answers.ts). It lives in the Roder record beside the outbox, so the
+ * delivery `<id>:answer` and its state are saved together: an answer goes out
+ * at most once across retries and restarts.
+ */
+export type RoderAnswer = {
+  /** The user's comment id on the issue. */
+  id: string;
+  issueId: string;
+  threadId: string;
+  state: IssueAnswerDeliveryState;
+  /** Why a held or cancelled answer did not reach the thread. */
+  reason: string | null;
+  /** The worker turn the answer started, once sent. */
+  turnId: string | null;
+  updatedAt: number;
+  /** The issue's comment shows `state`. */
+  mirrored: boolean;
 };
 
 /** The five reserved files every Roder has, in display order. */
@@ -148,3 +172,4 @@ export type RoderAgentUpdate = Partial<
 export type RoderFileWrite = { id: string; path: RoderFilePath; content: string; expectedVersion: number };
 export type RoderFileRestore = { id: string; path: RoderFilePath; version: number; expectedVersion: number };
 import type { RoderAgentSprite } from "./roder-agent-sprite";
+import type { IssueAnswerDeliveryState } from "./issues";
