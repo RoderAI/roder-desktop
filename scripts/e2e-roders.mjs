@@ -2,14 +2,16 @@
 // End-to-end run of the Roders flow in the real desktop app, with the real engine and a real
 // model, against a throwaway profile and a scratch git repository. See docs/roders-e2e.md.
 //
-//   node scripts/e2e-roders.mjs [--out <dir>] [--model <provider>:<model>] [--reasoning <effort>]
+//   node scripts/e2e-roders.mjs [--out <dir>] [--models <provider>:<model>[,<provider>:<model>...]]
 //                               [--auth-dir <dir>] [--stop-after <step>] [--keep-open] [--keep-temp]
 //
 // It asserts on state (the issue store, the Roder registry, git), never on the model's wording.
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CdpSession, listPageTargets, sleep, waitFor } from "./lib/cdp.mjs";
 import {
   checkoutState,
@@ -27,8 +29,14 @@ import { repoRoot } from "./lib/roder-distro.mjs";
 
 const args = parseArgs(process.argv.slice(2));
 const outDir = resolve(args.out ?? join(repoRoot, ".qa", "roders-e2e"));
-const [modelProvider, modelId] = (args.model ?? "codex:gpt-6.2-astra").split(":");
-const reasoning = args.reasoning ?? "low";
+// One GPT model through the engine's Codex sign-in and one Anthropic model through Claude Code.
+const defaultModels = "codex:gpt-6.2-astra,claude-code:claude-sonnet-5-5";
+const models = String(args.model ?? args.models ?? defaultModels)
+  .split(",")
+  .map((entry) => entry.trim())
+  .filter(Boolean);
+if (models.length > 1) process.exit(await runEachModel(models));
+const [modelProvider, modelId] = models[0].split(":");
 const authDir = resolve(args["auth-dir"] ?? process.env.RODER_E2E_AUTH_DIR ?? join(homedir(), ".roder", "auth"));
 const stopAfter = args["stop-after"] ? Number(args["stop-after"]) : Infinity;
 
@@ -64,6 +72,7 @@ const results = [];
 const bugs = [];
 const screenshots = [];
 let failed = false;
+let usedReasoning = "";
 
 function record(step, title, status, detail) {
   results.push({ step, title, status, detail });
@@ -93,12 +102,15 @@ const profilesBefore = Object.fromEntries(profileDirs.map((dir) => [dir, snapsho
 const authBefore = snapshotDir(authDir);
 const startedAt = new Date().toISOString();
 
-const sandbox = createSandbox({ authDir });
+// Claude Code signs in through the login keychain (see docs/roders-e2e.md).
+const keychainDir =
+  modelProvider === "claude-code" && !args["no-keychain-link"] ? join(homedir(), "Library", "Keychains") : null;
+const sandbox = createSandbox({ authDir, keychainDir });
 const cdpPort = await freePort();
 const primaryBefore = checkoutState(sandbox.scratch);
 const originMain = git(sandbox.scratch, ["rev-parse", "origin/main"]);
 console.log(`Sandbox: ${sandbox.root}`);
-console.log(`Model: ${modelProvider}:${modelId} (${reasoning}), sign-in store linked from ${authDir}`);
+console.log(`Model: ${modelProvider}:${modelId}, sign-in store linked from ${authDir}`);
 
 const app = launchApp({ sandbox, cdpPort, logPath: join(outDir, "app.log") });
 let page;
@@ -288,19 +300,51 @@ async function createRoder() {
   );
   check(existsSync(userDataFile("roders", "roders.json")), "roders.json was not written to the sandbox profile");
   check(roder.enabled === false, "A new Roder must start paused");
+  check(
+    roder.modelProvider === modelProvider && roder.model === modelId,
+    `The Roder runs ${roder.modelProvider}:${roder.model}, not ${modelProvider}:${modelId}`,
+  );
+  usedReasoning = roder.reasoning ?? "";
   return roder;
 }
 
-/** Picks the configured model in the dialog when it is not already selected. */
+/** Picks the run's model in the dialog's model picker, unless it is already selected. */
 async function chooseModel() {
-  const models = (await desktop("model/list", {})).models;
-  const model = models.find((entry) => entry.id === modelId && entry.modelProvider === modelProvider);
-  check(model, `The engine has no model ${modelProvider}:${modelId}. Pass --model <provider>:<model>.`);
-  const shown = await page.evaluate(() => document.querySelector('[role="dialog"]').innerText);
-  check(
-    shown.includes(model.name),
-    `The dialog preselects another model than ${model.name}. Pick it by hand or pass --model for the preselected one.`,
+  const catalog = (await desktop("model/list", {})).models;
+  const model = catalog.find((entry) => entry.id === modelId && entry.modelProvider === modelProvider);
+  check(model, `The engine has no model ${modelProvider}:${modelId}. Pass --models <provider>:<model>.`);
+  await clickButton({ label: "Choose model", within: '[role="dialog"]' });
+  const search = 'input[placeholder="Search models"]';
+  await waitFor("the model picker", () =>
+    page.evaluate((selector) => Boolean(document.querySelector(selector)), search),
   );
+  await page.evaluate((selector) => document.querySelector(selector).focus(), search);
+  await page.insertText(modelId);
+  // The list groups models under a provider heading; take the match under this run's provider.
+  const picked = await waitFor(
+    `${modelProvider}:${modelId} in the model picker`,
+    () =>
+      page.evaluate((provider) => {
+        const list = document.querySelector('[role="listbox"]');
+        if (!list) return false;
+        const slug = (text) => text.trim().toLowerCase().replaceAll(/\s+/g, "-");
+        let heading = "";
+        const walker = document.createTreeWalker(list, NodeFilter.SHOW_ELEMENT);
+        const options = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.getAttribute("role") === "option") options.push({ node, heading });
+          else if (!node.children.length && !node.closest('[role="option"]') && node.textContent.trim())
+            heading = slug(node.textContent);
+        }
+        const match = options.find((entry) => entry.heading === provider) ?? (options.length === 1 ? options[0] : null);
+        if (!match) return false;
+        match.node.click();
+        return true;
+      }, modelProvider),
+    { timeoutMs: 10_000 },
+  );
+  check(picked, "The model picker did not offer the model");
+  await waitFor("the model picker to close", () => page.evaluate(() => !document.querySelector('[role="listbox"]')));
 }
 
 async function writeInstructions(roder) {
@@ -444,10 +488,21 @@ async function expectWorkerDone(roder, worker) {
     { timeoutMs: turnTimeout, intervalMs: 3000 },
   );
   const report = await lastAgentMessage(worker.threadId);
+  // The report is the last "Status: ..." in the message. Some providers (claude-code) store a whole
+  // turn as one message, so the worker's earlier narration comes before the report, and without a
+  // line break. The detail says which shape it was, because supervision reads these lines.
+  const statuses = [...report.matchAll(/Status: (done|blocked)\b/g)];
+  const last = statuses.at(-1);
   check(
-    /^Status: done\b/.test(report.trim()),
-    `The worker's report starts ${JSON.stringify(report.trim().slice(0, 60))}`,
+    last?.[1] === "done",
+    `The worker's report has no final "Status: done": ${JSON.stringify(report.trim().slice(0, 80))}`,
   );
+  const before = report.slice(0, last.index);
+  const shape = !before.trim()
+    ? 'report starts "Status: done"'
+    : before.endsWith("\n")
+      ? '"Status: done" starts a line, after earlier text in the same message'
+      : '"Status: done" follows earlier text in the same message with no line break';
   const file = join(worker.cwd, "CONTRIBUTING.md");
   check(existsSync(file), "CONTRIBUTING.md is not in the worker's worktree");
   check(
@@ -456,7 +511,7 @@ async function expectWorkerDone(roder, worker) {
   );
   assertPrimaryUntouched();
   const committed = git(worker.cwd, ["log", "--format=%s", `${originMain}..HEAD`]);
-  return `report starts "Status: done"; CONTRIBUTING.md in the worktree (${committed ? "committed on the branch" : "not committed"})`;
+  return `${shape}; CONTRIBUTING.md in the worktree (${committed ? "committed on the branch" : "not committed"})`;
 }
 
 // --- Step 7 (slice 7) -------------------------------------------------------------------------
@@ -811,7 +866,7 @@ function writeReport(e2ePids) {
     startedAt,
     finishedAt: new Date().toISOString(),
     model: `${modelProvider}:${modelId}`,
-    reasoning,
+    reasoning: usedReasoning,
     results,
     bugs,
     screenshots,
@@ -824,7 +879,7 @@ function writeReport(e2ePids) {
   const lines = [
     "# Roders e2e run",
     "",
-    `Started ${startedAt}, model \`${modelProvider}:${modelId}\` (${reasoning}).`,
+    `Started ${startedAt}, model \`${modelProvider}:${modelId}\`${usedReasoning ? ` (${usedReasoning})` : ""}.`,
     "",
     "| Step | What | Result | Detail |",
     "| --- | --- | --- | --- |",
@@ -868,4 +923,64 @@ function parseArgs(argv) {
     }
   }
   return parsed;
+}
+
+/**
+ * Runs the whole flow once per model, each in its own sandbox and app, and writes one report with
+ * a pass or fail per step and model. Returns the exit code.
+ */
+async function runEachModel(list) {
+  mkdirSync(outDir, { recursive: true });
+  const runs = [];
+  for (const model of list) {
+    const dir = join(outDir, model.replaceAll(/[^A-Za-z0-9.-]+/g, "-"));
+    rmSync(dir, { recursive: true, force: true });
+    console.log(`\n=== ${model} ===`);
+    const passThrough = process.argv
+      .slice(2)
+      .filter(
+        (arg, at, all) =>
+          !["--models", "--model", "--out"].includes(arg) && !["--models", "--model", "--out"].includes(all[at - 1]),
+      );
+    const child = spawnSync(
+      process.execPath,
+      [fileURLToPath(import.meta.url), ...passThrough, "--models", model, "--out", dir],
+      {
+        stdio: "inherit",
+      },
+    );
+    const reportPath = join(dir, "report.json");
+    runs.push({
+      model,
+      dir,
+      exit: child.status,
+      report: existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, "utf8")) : null,
+    });
+  }
+  const steps = runs.find((run) => run.report)?.report.results.filter((row) => row.step !== "-") ?? [];
+  const cell = (run, step) => run.report?.results.find((row) => row.step === step)?.status ?? "not run";
+  const lines = [
+    "# Roders e2e run, by model",
+    "",
+    `| Step | What | ${runs.map((run) => `\`${run.model}\``).join(" | ")} |`,
+    `| --- | --- | ${runs.map(() => "---").join(" | ")} |`,
+    ...steps.map((row) => `| ${row.step} | ${row.title} | ${runs.map((run) => cell(run, row.step)).join(" | ")} |`),
+    `| | **Run** | ${runs.map((run) => (run.exit === 0 ? "**pass**" : "**fail**")).join(" | ")} |`,
+    "",
+    ...runs.flatMap((run) => {
+      const failures = run.report?.results.filter((row) => row.status === "fail") ?? [];
+      if (!failures.length && run.report) return [];
+      return [
+        `## ${run.model}`,
+        "",
+        ...(run.report ? failures.map((row) => `- Step ${row.step}: ${row.detail}`) : ["- The run wrote no report."]),
+        "",
+      ];
+    }),
+    `Each model's own report, screenshots and app log are in its folder under ${outDir}.`,
+    "",
+  ];
+  writeFileSync(join(outDir, "report.md"), `${lines.join("\n")}\n`);
+  console.log(`\n${lines.join("\n")}`);
+  return runs.every((run) => run.exit === 0) ? 0 : 1;
 }
