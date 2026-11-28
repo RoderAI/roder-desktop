@@ -39,7 +39,11 @@ export function reportStatus(summary: string): "done" | "blocked" | null {
     const trimmed = line.trim().replace(/^[*#\s]+/, "");
     const match = /^status:(.*)$/i.exec(trimmed);
     if (!match) continue;
-    const value = match[1].trim().replace(/^\*+|\*+$/g, "").trim().toLowerCase();
+    const value = match[1]
+      .trim()
+      .replace(/^\*+|\*+$/g, "")
+      .trim()
+      .toLowerCase();
     if (value.startsWith("done")) return "done";
     if (value.startsWith("blocked") || value.startsWith("needs")) return "blocked";
   }

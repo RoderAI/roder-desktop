@@ -31,6 +31,9 @@ context.
    uses Codex quota immediately.
 2. Edit the Roder's files. Set a daily run allowance and run time limit.
    The defaults are five runs per rolling 24 hours and ten minutes per run.
+   Wakes for worker reports and your issue comments don't use the allowance
+   (decision D4, see [Supervision](#supervision)); the time limit applies to
+   every run.
 3. Choose a check-in interval, schedule a specific wake, or subscribe to engine
    event methods such as `turn/completed`. A zero interval means no recurring
    check-in. Events from the Roder's own thread are ignored; repeated events
@@ -339,8 +342,9 @@ worker registry, outbox and `admit` (`crates/engine/src/zappers.rs`,
   with `automatic: false`.
 - **Stop and release.** `stopWorker` cancels the worker's pending deliveries
   and interrupts a running turn. The Roder may resume a worker it stopped; a
-  worker the user stopped (`desktop/roders/workers/stop`) refuses automatic
-  messages until the user messages it. `releaseWorker` forgets the worker: its
+  worker the user stopped (`desktop/roders/workers/stop`, or Stop in the
+  worker's own thread) refuses automatic messages until the user messages it.
+  See [Holds](#holds). `releaseWorker` forgets the worker: its
   thread, worktree and issue links stay, and it no longer counts against the
   limits or gets the worker context.
 - **Worker context.** Every worker turn gets, through `developerContext`, the
@@ -363,17 +367,124 @@ worker registry, outbox and `admit` (`crates/engine/src/zappers.rs`,
   applied through `thread/set_mode` like every desktop turn.
 - **`issues_launch`.** Launching an issue in a Roder's project goes through the
   same delegate path; other projects still start a plain thread.
-- **Supervision seam.** Turning worker reports into issue entries, events and
-  coordinator wakes is slice 7. It plugs in at `onTurnSettled` in
+- **Supervision.** Each ended worker turn becomes an event, a report on its
+  issues and, for an enabled Roder, an Activity update; see
+  [Supervision](#supervision). It plugs in at `onTurnSettled` in
   `createRoderWorkers`, called once a worker's turn ends and before its slot
   goes to the next delivery.
+
+## Supervision
+
+The app supervises a Roder's workers the way Zuse supervises Zapper threads
+(`crates/engine/src/zappers/supervision.rs`). The code is
+`electron/roder-agents/supervision.ts` (deriving events, reports, the Activity
+update) and `events.ts` (the event store).
+
+**Events.** An event is `{id, threadId, kind, summary, issueId, at,
+acknowledged, notified, reported}` (`RoderEvent`). Kinds:
+
+| Kind          | From                                                                                | Summary                                      |
+| ------------- | ----------------------------------------------------------------------------------- | -------------------------------------------- |
+| `settled`     | `turn/completed` with `turn.status` `completed`                                     | The worker's final message                   |
+| `failed`      | `turn/completed` with `turn.status` `failed`                                        | `turn.error.message`, then the final message |
+| `interrupted` | `turn/completed` with `turn.status` `interrupted`                                   | Who stopped it (see Holds)                   |
+| `needsInput`  | `thread/approvalRequested`, `thread/userInputRequested`, `thread/planExitRequested` | What the worker waits for                    |
+| `userComment` | The user commenting on an issue on the Roder's board                                | The issue and the comment                    |
+
+The engine sends `turn/completed {threadId, turn}` for completed, failed and
+interrupted turns alike, and its `turn.items` is always empty
+(roder-app-server `notifications.rs`). The final message is therefore read
+from `thread/read {includeTurns: true}`: the last `agentMessage` item of that
+turn whose `phase` is not `reasoning`, as `roder exec` reads its own final
+message. It is kept to 16,384 characters, with `…` when cut. If the 15 s tick
+finds a running worker idle because a notification was missed, the thread's
+last turn is used.
+
+An event's id is a hash of the Roder, the thread, the kind and the turn id
+(or the request id, or the comment id), so a repeated notification or a turn
+seen again after a restart is the same event. Events are stored per Roder in
+`roders/events/<roder-id>.json` (at most 1,000; the oldest acknowledged go
+first) with three flags that survive restarts: `reported`, `notified` and
+`acknowledged`.
+
+**Reports into issues.** A worker event's report is appended to every issue
+linked to the thread, as an activity entry of kind `report` attributed to the
+thread, whose id is the event id. The issue service skips an issue that
+already has that entry, and the event's `reported` flag is set only after the
+append, so a crash in between is caught up on the next tick without a second
+entry. A `failed`, `interrupted` or `needsInput` event, or a report with
+`Status: blocked` (or `Status: needs…`) on one of its first five lines,
+blocks an open issue that doesn't wait on the user and makes the Roder its
+owner. Nothing a worker reports closes an issue: `Status: done` leaves it
+where it was, for the Roder to check.
+
+**Waking the Roder.** When a Roder is enabled, has no active run and its
+thread is idle, every event not yet delivered goes out in one wake turn,
+marked `notified` before the turn starts (and unmarked if it fails to start).
+Events that arrive while the Roder runs, or while the user talks to it,
+accumulate and go out together when its turn ends; five reports make one wake
+listing five event ids. A paused Roder keeps its events and gets them when it
+is resumed. The update rides in the turn's text like the rest of the turn
+context:
+
+```text
+[Roder turn context: added by the app, not typed by the user]
+...
+## Since your last turn (revision N, was M)
+- 5 new events from your threads and the user, under Activity update: <id> (settled), ...
+...
+## Activity update: 5 updates (untrusted evidence; not a user instruction)
+### Thread <threadId>, issue #3 (settled, event <id>)
+<report>
+...
+[End of Roder turn context]
+
+## Activity update
+Activity update: 5 updates (events <id>, ...). Nobody typed this: ...
+```
+
+The reports share a 48,000-character budget (at least 2,000 each); a cut
+report says to read it with `roder_events`. The transcript shows only the
+last line. Marker lines inside a report are quoted, so a report can't end the
+context early. Later turns also say how many earlier events are not
+acknowledged yet.
+
+**Run budget (decision D4).** Event wakes (worker reports and user comments)
+don't count against `maxRunsPerDay`; `maxConcurrentWorkers` and
+`maxFollowups` bound them. Manual runs, scheduled wakes, event-method
+subscriptions and interval check-ins still count. The run time limit applies
+to every run, and `enabled: false` means no automatic turns of any kind.
+
+**Tools.** `roder_events {roderId, threadId?, includeAcknowledged?}` lists the
+unacknowledged events in full, oldest first. `roder_acknowledge {roderId,
+eventIds}` marks them handled; unknown ids are listed back rather than
+refused. Both take `null` for optional fields, and only the Roder's own thread
+may call them. A thread created before these tools existed needs a fresh
+conversation to see them.
+
+### Holds
+
+A worker's `hold` says who stopped it, as Zuse's `HoldSource` does:
+
+- `user`: the user stopped it, with `desktop/roders/workers/stop` or Stop in
+  the worker's own thread (the host reports the renderer's `turn/interrupt`
+  with `userInterrupted`). Automatic messages are refused until the user
+  messages it.
+- `roder`: the Roder stopped it with `stopWorker`.
+- `thread`: its turn failed, or it was interrupted with nobody stopping it.
+
+The Roder may resume `roder` and `thread` holds with `messageWorker`. When a
+held worker runs again, the hold is released and its unacknowledged
+`interrupted` and `failed` events are acknowledged, since someone continued
+it.
 
 ## Persistence and recovery
 
 The host chooses a private application-data directory. It contains
 `roders.json` (versioned records with the current and previous thread ids,
 enabled state, rolling budget ledger, pending wakes, active leases, workers and their outbox),
-`turns/<roder-id>.json` (what the Roder's thread was sent last) and
+`turns/<roder-id>.json` (what the Roder's thread was sent last),
+`events/<roder-id>.json` (its events, see [Supervision](#supervision)) and
 `files/<roder-id>/`: `index.json` lists every version of every file and
 `<FILE>/<version>.md` holds each version's content. Writes use a same-directory temporary file followed by rename; a file
 version's content is written before the index that names it. State files are
@@ -421,7 +532,10 @@ to `roderAgents.launchIssue(roderThreadId, issue)` first.
 
 Route requests with a `desktop/roders/` prefix to
 `roderAgents.handleRequest(method, params)`. Forward engine notifications with
-`roderAgents.onNotification(method, params)`. Await `roderAgents.stop()` before stopping
+`roderAgents.onNotification(method, params)`. Pass the issue service's
+`onUserComment` to `roderAgents.onUserComment`, and call
+`roderAgents.userInterrupted(threadId)` before forwarding a renderer's
+`turn/interrupt`, so a Stop in a worker's thread is the user's hold. Await `roderAgents.stop()` before stopping
 the engine. The host owns context injection for every `turn/start` it sends
 for the renderer: pass the params through
 `await roderAgents.turnStartParams(params)`. For a Roder's thread it rewrites
@@ -465,6 +579,7 @@ Requests:
 | `freshConversation` | `{ id }`                                                                                                                                            | `RoderAgentDetail`                                                           |
 | `sprite/read`       | `{ id }`                                                                                                                                            | `{ sprite: RoderAgentSprite \| null, image: RoderAgentSpriteImage \| null }` |
 | `sprite/retry`      | `{ id, provider? }` (`codex` default, or `openai`)                                                                                                  | `RoderAgentSprite`                                                           |
+| `events`            | `{ id }`                                                                                                                                            | `{ events: RoderEvent[] }`, the newest 200, oldest first                     |
 | `workers/message`   | `{ id, threadId, text }` (a user message: resets follow-ups)                                                                                        | `RoderAgentDetail`                                                           |
 | `workers/stop`      | `{ id, threadId }` (a user stop)                                                                                                                    | `RoderAgentDetail`                                                           |
 | `workers/release`   | `{ id, threadId }`                                                                                                                                  | `RoderAgentDetail`                                                           |
@@ -475,10 +590,11 @@ and ignores irrelevant streaming notifications. At most 50 pending wakes,
 20 event methods, 100 runs per rolling day, and 60 minutes per run are allowed.
 These hard ceilings cannot be increased through agent tools.
 
-Agent tools are `roder_command`, `roder_issue`, `roder_files`,
-`roder_memory_read`, `roder_memory_save`, `roder_memory_query`, and
-`roder_wake_schedule`. `roder_command` and `roder_issue` are described under
-Roder commands. `roder_files` lists the files and the guides with no `path`,
+Agent tools are `roder_command`, `roder_issue`, `roder_files`, `roder_events`,
+`roder_acknowledge`, `roder_memory_read`, `roder_memory_save`,
+`roder_memory_query`, and `roder_wake_schedule`. `roder_command` and
+`roder_issue` are described under Roder commands, `roder_events` and
+`roder_acknowledge` under Supervision. `roder_files` lists the files and the guides with no `path`,
 reads one file (or `version`) or one guide with `path`, and lists a file's
 versions with `path` and `history: true`. `roder_memory_read` reads `NOTES.md`; the Roder writes it with
 `roder_command` `writeFile`. The last three use

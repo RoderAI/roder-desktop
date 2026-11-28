@@ -1120,9 +1120,7 @@ async function requestEngine(method: string, params: unknown, enrichRoderAgentCo
   }
   // A Stop from a worker thread's own view is the user's: only they restart it (slice 7 holds).
   if (method === "turn/interrupt" && enrichRoderAgentContext && roderAgentService)
-    await roderAgentService
-      .userInterrupted((params as { threadId?: unknown } | null)?.threadId)
-      .catch(() => {});
+    await roderAgentService.userInterrupted((params as { threadId?: unknown } | null)?.threadId).catch(() => {});
   if (method === "turn/start") {
     params = await applyDesktopTurnPolicy(
       (rpcMethod, rpcParams) => roder.request(rpcMethod, rpcParams),

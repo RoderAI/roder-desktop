@@ -107,8 +107,7 @@ export function activityUpdateSection(
   issues: Issue[],
 ): string {
   const share = Math.max(ACTIVITY_MIN_SHARE, Math.floor(RODER_ACTIVITY_BUDGET / Math.max(1, events.length)));
-  const heading =
-    events.length === 1 ? "## Activity update" : `## Activity update: ${events.length} updates`;
+  const heading = events.length === 1 ? "## Activity update" : `## Activity update: ${events.length} updates`;
   const body = events
     .map((event) => {
       const chars = Array.from(event.summary);
@@ -188,7 +187,8 @@ export function createRoderSupervision(options: Options) {
       if (!turnId) return null;
       const status = String(notified?.status ?? turn?.status ?? "completed");
       if (status === "inProgress") return null;
-      const kind: RoderEventKind = status === "failed" ? "failed" : status === "interrupted" ? "interrupted" : "settled";
+      const kind: RoderEventKind =
+        status === "failed" ? "failed" : status === "interrupted" ? "interrupted" : "settled";
       // Who is waiting on whom (Zuse `abort_hold`): a hold from a stop stays; otherwise the thread did it.
       if (kind !== "settled") worker.hold ??= "thread";
       const text = finalAssistantText(turn);
@@ -242,7 +242,9 @@ export function createRoderSupervision(options: Options) {
         id: roderEventId([roder.id, "userComment", comment.id]),
         threadId: null,
         kind: "userComment",
-        summary: boundedReport(`The user commented on #${issue.number} ${issue.title} (issueId ${issue.id}):\n${comment.text}`),
+        summary: boundedReport(
+          `The user commented on #${issue.number} ${issue.title} (issueId ${issue.id}):\n${comment.text}`,
+        ),
         issueId: issue.id,
         at: Date.now(),
         acknowledged: false,

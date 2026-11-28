@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMountEffect } from "@/hooks/use-mount-effect";
+import { useRoderWorkerEvents } from "@/hooks/use-roder-events";
 import { Button } from "@/components/ui/button";
 import { RoderAgentCreateDialog } from "@/components/roder-agent-create-dialog";
 import { RoderAgentAvatar } from "@/components/roder-agent-avatar";
@@ -158,7 +159,7 @@ export function RoderAgentsPage({
           </section>
           <section className="lg:col-span-2">
             {selected ? (
-              <RoderAgentView
+              <SupervisedRoderAgentView
                 key={selected.id}
                 roder={roderAgents.find((c) => c.id === selected.id) ?? selected}
                 files={selected.files}
@@ -194,6 +195,12 @@ export function RoderAgentsPage({
       </div>
     </div>
   );
+}
+
+/** The Roder view with its workers' events from the supervisor, so stop reasons and reports show. */
+function SupervisedRoderAgentView(props: Omit<Parameters<typeof RoderAgentView>[0], "events">) {
+  const events = useRoderWorkerEvents(props.roder.id);
+  return <RoderAgentView {...props} events={events} />;
 }
 
 export function RoderAgentEditor({
