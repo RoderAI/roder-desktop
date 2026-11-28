@@ -4,6 +4,7 @@
 // the command runner accepts. The commands guide (guide.ts) is generated from it too.
 import { issuePriorities, issueStatuses } from "../../src/types/issues";
 import { roderFilePaths } from "../../src/types/roder-agents";
+import { clearable, nullable, toolArguments } from "../tool-arguments";
 
 type JsonSchema = Record<string, unknown>;
 
@@ -36,7 +37,8 @@ const string = (description?: string): JsonSchema => ({
   ...(description ? { description } : {}),
 });
 const required = (name: string, schema: JsonSchema): Field => ({ name, required: true, schema });
-const optional = (name: string, schema: JsonSchema): Field => ({ name, required: false, schema });
+/** Optional fields take null too: strict tool calling sends null for a field it doesn't need. */
+const optional = (name: string, schema: JsonSchema): Field => ({ name, required: false, schema: nullable(schema) });
 const issueId = required(
   "issueId",
   string("The issue's id, or its number (such as 12). Read the board with roder_issue to find it."),
@@ -44,27 +46,42 @@ const issueId = required(
 const threadId = required("threadId", string("The worker's thread id, from delegate's result."));
 const version = (description: string): JsonSchema => ({ type: "integer", minimum: 0, description });
 
-/** The fields of an issue a Roder writes. editIssue changes only the fields given. */
+/**
+ * The fields of an issue a Roder writes. editIssue changes only the fields
+ * given: null or an omitted field leaves it as it is.
+ */
 export const roderIssueDetailsSchema: JsonSchema = {
   type: "object",
   properties: {
-    title: string(),
-    description: string(),
-    status: { type: "string", enum: issueStatuses },
-    priority: { type: "string", enum: issuePriorities },
-    owner: {
+    title: nullable(string()),
+    description: nullable(string()),
+    status: nullable({ type: "string", enum: issueStatuses }),
+    priority: nullable({ type: "string", enum: issuePriorities }),
+    owner: nullable({
       type: "object",
       description:
-        'Who holds the issue: {type: "roder"} (you) or {type: "thread", threadId} (a thread doing the work, which also links it). Hand an issue to the user with askUser instead.',
-      properties: { type: { type: "string", enum: ["roder", "thread"] }, threadId: string() },
+        'Who holds the issue: {type: "roder"} (you) or {type: "thread", threadId} (a thread doing the work, which also links it). Hand an issue to the user with askUser instead. null leaves the owner as it is.',
+      properties: {
+        type: { type: "string", enum: ["roder", "thread"] },
+        threadId: nullable(string('Required for "thread"; null or omitted for "roder".')),
+      },
       required: ["type"],
       additionalProperties: false,
-    },
-    doneCriteria: string("What must be true for the issue to be done. Required unless the issue is in backlog."),
-    outOfScope: string("What the issue deliberately leaves alone."),
-    parent: { type: ["string", "null"], description: "ID of the issue this one is part of." },
+    }),
+    doneCriteria: nullable(
+      string("What must be true for the issue to be done. Required unless the issue is in backlog."),
+    ),
+    outOfScope: nullable(string("What the issue deliberately leaves alone.")),
+    parent: clearable(
+      'ID of the issue this one is part of. null or omitted leaves it as it is; "" detaches it from its parent.',
+    ),
   },
   additionalProperties: false,
+};
+const createIssueDetailsSchema: JsonSchema = {
+  ...roderIssueDetailsSchema,
+  properties: { ...(roderIssueDetailsSchema.properties as JsonSchema), title: string() },
+  required: ["title"],
 };
 
 const issueScope = (action: Action): RoderConflictScope => [issueTarget(String(action.issueId))];
@@ -75,7 +92,7 @@ export const roderActions = [
   {
     type: "createIssue",
     summary: "Create an issue on your board, in backlog (default) or todo; todo needs doneCriteria.",
-    fields: [required("details", { ...roderIssueDetailsSchema, required: ["title"] })],
+    fields: [required("details", createIssueDetailsSchema)],
     scope: commutes,
   },
   {
@@ -151,12 +168,17 @@ export const roderActions = [
       }),
       optional("model", {
         type: "object",
-        description: "The worker's model. Default: your own model.",
-        properties: { modelProvider: string(), model: string(), reasoning: string() },
+        description: "The worker's model. null or omitted: your own model.",
+        properties: { modelProvider: string(), model: string(), reasoning: nullable(string()) },
         required: ["modelProvider", "model"],
         additionalProperties: false,
       }),
-      optional("base", string("Branch, tag or commit the worker's branch starts from, such as origin/main.")),
+      optional(
+        "base",
+        string(
+          "Branch, tag or commit the worker's branch starts from, such as origin/main. null or omitted: the repository's default branch.",
+        ),
+      ),
     ],
     scope: issueScope,
   },
@@ -213,20 +235,25 @@ export function roderActionCatalog(): string {
   return roderActions.map(roderActionSignature).join("; ");
 }
 
+/** The JSON schema of one action's object. */
+function variantSchema(action: ActionSpec): JsonSchema {
+  return {
+    type: "object",
+    description: action.summary,
+    properties: {
+      type: { type: "string", const: action.type },
+      ...Object.fromEntries(action.fields.map((field) => [field.name, field.schema])),
+    },
+    required: ["type", ...action.fields.filter((f) => f.required).map((f) => f.name)],
+    additionalProperties: false,
+  };
+}
+
 /** One JSON schema variant per action, discriminated by `type`. */
 export function roderActionSchema(): JsonSchema {
   return {
     anyOf: [
-      ...roderActions.map((action) => ({
-        type: "object",
-        description: action.summary,
-        properties: {
-          type: { type: "string", const: action.type },
-          ...Object.fromEntries(action.fields.map((field) => [field.name, field.schema])),
-        },
-        required: ["type", ...action.fields.filter((f) => f.required).map((f) => f.name)],
-        additionalProperties: false,
-      })),
+      ...(roderActions as readonly ActionSpec[]).map(variantSchema),
       { type: "string", description: "The same action object, JSON-encoded as a string." },
     ],
   };
@@ -238,10 +265,10 @@ export const roderCommandToolSchema = (): JsonSchema => ({
     commandId: string("New and unique for each command; reuse it only to retry a command whose result was lost."),
     roderId: string("Your Roder id."),
     expectedRevision: {
-      type: "integer",
+      type: ["integer", "null"],
       minimum: 0,
       description:
-        "Optional: the revision you last read. It conflicts only when what the action depends on changed since.",
+        "The revision you last read, or null to skip the check. It conflicts only when what the action depends on changed since.",
     },
     action: roderActionSchema(),
   },
@@ -249,12 +276,23 @@ export const roderCommandToolSchema = (): JsonSchema => ({
   additionalProperties: false,
 });
 
+export const roderIssueToolSchema: JsonSchema = {
+  type: "object",
+  properties: {
+    roderId: string("Your Roder id."),
+    issueId: nullable(string("An issue id or number. null or omitted reads the whole board.")),
+  },
+  required: ["roderId"],
+  additionalProperties: false,
+};
+
 export function roderCommandDescription(): string {
   return [
     "Apply one Roder command: commandId (new and unique; reuse it only to retry a lost result), roderId, expectedRevision (optional: the revision you read; it conflicts only when what the action depends on changed since, such as the issue or file you edit) and action {type, ...fields} (an object, or the same object as a JSON string).",
     `Actions (? = optional): ${roderActionCatalog()}.`,
     ...roderActions.map((action) => `${action.type}: ${action.summary}`),
-    "details = {title, description, status, priority, owner {type: roder | thread (threadId)}, doneCriteria, outOfScope, parent}.",
+    'details = {title, description, status, priority, owner {type: roder | thread (threadId)}, doneCriteria, outOfScope, parent ("" detaches it)}.',
+    "Optional fields: omit them or send null; null never sets or clears anything. Send only the fields of the action's own type.",
     "Retrying a commandId with the same input returns the original result and changes nothing; with different input it is refused.",
     "Returns the new revision, the changed issue, file or status, and a one-line summary.",
   ].join("\n");
@@ -271,14 +309,19 @@ export function parseRoderAction(value: unknown): RoderAction {
     try {
       action = JSON.parse(action);
     } catch {
-      throw new Error("action is not valid JSON");
+      throw new Error("action is not valid JSON. Send it as an object {type, ...fields}");
     }
   }
   if (!action || typeof action !== "object" || Array.isArray(action))
     throw new Error(`action must be an object {type, ...fields}. Actions: ${roderActionCatalog()}`);
-  const input = action as Record<string, unknown>;
-  const entry = typeof input.type === "string" ? spec(input.type) : undefined;
-  if (!entry) throw new Error(`Unknown action type ${JSON.stringify(input.type)}. Actions: ${roderActionCatalog()}`);
+  const given = action as Record<string, unknown>;
+  const entry = typeof given.type === "string" ? spec(given.type) : undefined;
+  if (!entry)
+    throw new Error(
+      `Unknown action type ${JSON.stringify(given.type)}. Set action.type to one of these and send its fields: ${roderActionCatalog()}`,
+    );
+  // null, "" and other "not given" values for optional fields are dropped (electron/tool-arguments.ts).
+  const input = toolArguments(variantSchema(entry), given);
   const shape = `${entry.type} takes ${roderActionSignature(entry)}; put its fields directly in action`;
   for (const field of entry.fields)
     if (field.required && input[field.name] === undefined) throw new Error(`Missing ${field.name}. ${shape}`);
