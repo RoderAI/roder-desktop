@@ -63,7 +63,7 @@ fails.
 
 Every change takes an actor: `{type: "user"}` for the person using the app, or
 `{type: "agent", threadId}` for an agent's tool call. Reads take none. The rules
-below, ported from Zuse Zappers, apply to agents only; the user can make any
+below, taken from the reference coordinator design, apply to agents only; the user can make any
 change.
 
 - Create: only in `backlog` or `todo`; `todo` needs `doneCriteria`; the owner

@@ -10,9 +10,27 @@ import type { RoderThread } from "@/types/roder";
 export const issueStatusLabel = (status: string) =>
   status.replaceAll("_", " ").replace(/^./, (value) => value.toUpperCase());
 
+/** A thread's title; a short label when the thread isn't loaded or has none. */
 export function threadLabel(threads: Pick<RoderThread, "id" | "name" | "preview">[], id: string): string {
   const thread = threads.find((item) => item.id === id);
-  return thread?.name || thread?.preview || id;
+  return thread?.name || thread?.preview || `Thread ${id.slice(0, 8)}`;
+}
+
+/**
+ * An activity entry's text with thread titles for the thread IDs the issue
+ * service writes into it ("Owner: <id>", "Started thread <id>"). The IDs come
+ * from the entry's recorded changes, so the rest of the text is left alone.
+ */
+export function activityText(entry: IssueActivity, threads: Pick<RoderThread, "id" | "name" | "preview">[]): string {
+  const ids = new Set<string>();
+  for (const change of entry.changes ?? []) {
+    if (change.field !== "owner" && change.field !== "thread") continue;
+    for (const value of [change.before, change.after])
+      if (value && value !== "user" && value !== "roder") ids.add(value);
+  }
+  let text = entry.text;
+  for (const id of ids) text = text.replaceAll(id, threadLabel(threads, id));
+  return text;
 }
 
 export function actorLabel(
@@ -281,11 +299,12 @@ function EventRow({
   threads: Pick<RoderThread, "id" | "name" | "preview">[];
   roderName?: string;
 }): React.JSX.Element {
+  const text = activityText(entry, threads);
   return (
     <li className="flex items-baseline gap-1.5 px-2 text-sm text-muted-foreground">
       <span className="max-w-48 shrink-0 truncate text-foreground">{actorLabel(entry.actor, threads, roderName)}</span>
-      <span className="min-w-0 truncate font-normal" title={entry.text}>
-        {entry.kind === "updated" && entry.text ? entry.text : kindVerb[entry.kind]}
+      <span className="min-w-0 truncate font-normal" title={text}>
+        {entry.kind === "updated" && text ? text : kindVerb[entry.kind]}
       </span>
       <time className="ml-auto shrink-0" dateTime={entry.createdAt}>
         {timeLabel(entry.createdAt)}

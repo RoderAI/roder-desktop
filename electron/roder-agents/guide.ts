@@ -1,5 +1,4 @@
-// A Roder's reference, modelled on Zuse's Zapper guides
-// (crates/engine/src/zappers/guide.rs): action shapes, the issue lifecycle, the
+// A Roder's reference guides: action shapes, the issue lifecycle, the
 // failure playbook, issue writing and reporting. The brief carries only an
 // index; the Roder opens a guide with roder_files {path} when it acts in that
 // area. Action shapes come from the action table, so the commands guide can't

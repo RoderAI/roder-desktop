@@ -1,5 +1,5 @@
-// A Roder's worker threads, modelled on Zuse's worker registry, outbox and
-// `admit` (crates/engine/src/zappers.rs, zappers/supervision.rs).
+// A Roder's worker threads: a worker registry, an outbox and an admission
+// check.
 //
 // `delegate` makes a git worktree on its own branch and a thread in it, then
 // registers the thread as a worker with a `start` delivery in the Roder's

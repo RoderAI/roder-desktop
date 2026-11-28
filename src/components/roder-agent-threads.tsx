@@ -1,5 +1,6 @@
-import { threadLabel } from "@/components/roder-issue-conversation";
+import { issueStatusLabel, threadLabel } from "@/components/roder-issue-conversation";
 import { workerGroups, type RoderWorkerEvent, type WorkerRow } from "@/lib/roder-board";
+import { issueThreadTitle } from "@/lib/roder-thread-titles";
 import { cn } from "@/lib/utils";
 import type { Issue } from "@/types/issues";
 import type { RoderThread } from "@/types/roder";
@@ -89,7 +90,14 @@ function WorkerRowItem({
   onOpenThread: (threadId: string) => void;
 }): React.JSX.Element {
   const { worker, issue, reason, attention } = row;
-  const name = threadLabel(threads, worker.threadId);
+  const thread = threads.find((entry) => entry.id === worker.threadId);
+  const name = thread?.name || thread?.preview || worker.objective || threadLabel(threads, worker.threadId);
+  // A worker is titled after its issue (roder-thread-titles.ts); then the line below adds only what the title lacks.
+  const issueLine = issue
+    ? name === issueThreadTitle(issue)
+      ? `#${issue.number} · ${issueStatusLabel(issue.status)} · `
+      : `#${issue.number} ${issue.title} · `
+    : "";
   return (
     <li>
       <button
@@ -114,9 +122,9 @@ function WorkerRowItem({
           />
         )}
         <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="block truncate">{name === worker.threadId ? worker.objective || name : name}</span>
+          <span className="block truncate">{name}</span>
           <span className="block truncate text-sm font-normal text-muted-foreground">
-            {issue ? `#${issue.number} ${issue.title} · ` : ""}
+            {issueLine}
             <span className="font-mono">{worker.branch}</span>
           </span>
           {reason ? (
