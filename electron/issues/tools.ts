@@ -1,39 +1,46 @@
 import { issueOutcomes, issuePriorities, issueStatuses } from "../../src/types/issues";
 import type { IssuesService } from "./service";
+import { clearable, nullable, toolArguments } from "../tool-arguments";
 
+// Optional fields take null as well as being omitted: strict tool calling
+// sends every field, with null for the ones it doesn't need. null never sets
+// or clears anything (electron/tool-arguments.ts); fields that can be cleared
+// say so and take "".
 const string = { type: "string" };
-const nullableString = { type: ["string", "null"] };
-const status = { type: "string", enum: issueStatuses };
+const optionalString = nullable(string);
+const status = nullable({ type: "string", enum: issueStatuses });
 // Flat rather than oneOf: not every provider's function-calling schema accepts
 // oneOf, and no other desktop tool uses it. The service enforces the variants.
-const owner = {
+const owner = nullable({
   type: "object",
   description:
-    'Who holds the issue, one of: {type: "roder"} (the project\'s Roder) or {type: "thread", threadId} (a thread doing the work, which also links it). threadId is required for thread and not allowed otherwise. To hand the issue to the user, use issues_ask_user.',
+    'Who holds the issue, one of: {type: "roder"} (the project\'s Roder) or {type: "thread", threadId} (a thread doing the work, which also links it). threadId is required for thread; null or omitted for roder. To hand the issue to the user, use issues_ask_user. null leaves the owner as it is.',
   properties: {
     type: { type: "string", enum: ["roder", "thread"] },
-    threadId: { type: "string", description: 'Required when type is "thread"; omit it for "roder".' },
+    threadId: nullable(string, 'Required when type is "thread"; null or omitted for "roder".'),
   },
   required: ["type"],
   additionalProperties: false,
-};
+});
 const projectFields = {
-  name: string,
-  description: string,
-  workspaceId: nullableString,
-  roderThreadId: nullableString,
-  archived: { type: "boolean" },
+  name: optionalString,
+  description: optionalString,
+  workspaceId: clearable('Existing Roder workspace identity. null or omitted leaves it as it is; "" unlinks it.'),
+  roderThreadId: clearable('The project Roder\'s thread. null or omitted leaves it as it is; "" unlinks it.'),
+  archived: nullable({ type: "boolean" }, "true archives, false unarchives; null or omitted leaves it as it is."),
 };
 const issueFields = {
-  projectId: string,
-  title: string,
-  description: string,
+  projectId: optionalString,
+  title: optionalString,
+  description: optionalString,
   status,
-  priority: { type: "string", enum: issuePriorities },
+  priority: nullable({ type: "string", enum: issuePriorities }),
   owner,
-  doneCriteria: { type: "string", description: "What must be true for the issue to be done." },
-  outOfScope: { type: "string", description: "What the issue deliberately leaves alone." },
-  parent: { ...nullableString, description: "ID of the issue in the same project this one is part of." },
+  doneCriteria: nullable(string, "What must be true for the issue to be done."),
+  outOfScope: nullable(string, "What the issue deliberately leaves alone."),
+  parent: clearable(
+    'ID of the issue in the same project this one is part of. null or omitted leaves it as it is; "" detaches it.',
+  ),
 };
 
 function tool(
@@ -56,14 +63,21 @@ export const issueToolDefinitions = [
     "projects_list",
     "desktop/projects/list",
     "List local projects. workspaceId is the existing Roder workspace identity, not a filesystem path.",
-    { workspaceId: string, archived: { type: "boolean" } },
+    {
+      workspaceId: nullable(string, "Only projects linked to this workspace. null or omitted: every project."),
+      archived: nullable({ type: "boolean" }, "true or false filters by archived state; null or omitted: both."),
+    },
   ),
   tool("projects_read", "desktop/projects/read", "Read a local project.", { id: string }, ["id"]),
   tool(
     "projects_create",
     "desktop/projects/create",
     "Create a local project, optionally linked to an existing Roder workspace. No external synchronization.",
-    { name: string, description: string, workspaceId: nullableString },
+    {
+      name: string,
+      description: optionalString,
+      workspaceId: nullable(string, "Existing Roder workspace to link. null or omitted: none."),
+    },
     ["name"],
   ),
   tool(
@@ -83,8 +97,13 @@ export const issueToolDefinitions = [
   tool(
     "issues_list",
     "desktop/issues/list",
-    "List local issues, optionally filtering by project, status, linked thread, or search text. threadId null finds issues no thread has worked on.",
-    { projectId: string, status, threadId: nullableString, query: string },
+    'List local issues, optionally filtering by project, status, linked thread, or search text. null or omitted fields don\'t filter; threadId "" finds issues no thread has worked on.',
+    {
+      projectId: optionalString,
+      status,
+      threadId: clearable('Only issues this thread has worked on; "" finds issues no thread has worked on.'),
+      query: optionalString,
+    },
   ),
   tool(
     "issues_read",
@@ -97,13 +116,13 @@ export const issueToolDefinitions = [
     "issues_create",
     "desktop/issues/create",
     "Create an issue in a local project. New issues start in backlog (default) or todo; todo needs doneCriteria. Owner defaults to the Roder; set a thread owner to take it yourself.",
-    issueFields,
+    { ...issueFields, projectId: string, title: string },
     ["projectId", "title"],
   ),
   tool(
     "issues_update",
     "desktop/issues/update",
-    "Edit an issue, change its owner, priority or status. in_progress needs a linked thread or a child issue in progress, in_review a linked pull request. Close with issues_close and hand over to the user with issues_ask_user. doneCriteria can be edited but not cleared.",
+    "Edit an issue, change its owner, priority or status. Only the fields you send change; null or omitted fields stay as they are. in_progress needs a linked thread or a child issue in progress, in_review a linked pull request. Close with issues_close and hand over to the user with issues_ask_user. doneCriteria can be edited but not cleared.",
     { id: string, ...issueFields },
     ["id"],
   ),
@@ -118,14 +137,14 @@ export const issueToolDefinitions = [
     "issues_link_pull_request",
     "desktop/issues/linkPullRequest",
     "Link a GitHub pull request (https://github.com/<owner>/<repo>/pull/<n>) to an issue.",
-    { id: string, url: string, title: string },
+    { id: string, url: string, title: optionalString },
     ["id", "url"],
   ),
   tool(
     "issues_ask_user",
     "desktop/issues/askUser",
     "Hand an open issue to the user with a question: the user becomes the owner and the status needs_you. Their reply hands it back to the newest linked thread, else the Roder.",
-    { id: string, question: string, recommendation: string },
+    { id: string, question: string, recommendation: optionalString },
     ["id", "question"],
   ),
   tool(
@@ -160,5 +179,9 @@ export async function handleIssueToolCall(
 ): Promise<unknown> {
   const definition = issueToolDefinitions.find((item) => item.name === name);
   if (!definition) throw new Error(`Unknown issue tool: ${name}`);
-  return service.request(definition.method, args, { type: "agent", threadId: context.threadId });
+  // null, "" and other "not given" values are dropped (electron/tool-arguments.ts).
+  return service.request(definition.method, toolArguments(definition.inputSchema, args), {
+    type: "agent",
+    threadId: context.threadId,
+  });
 }

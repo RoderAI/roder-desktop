@@ -24,10 +24,13 @@ import {
   issueTarget,
   parseRoderAction,
   roderActionScope,
+  roderCommandToolSchema,
   roderIssueDetailsSchema,
+  roderIssueToolSchema,
   type RoderAction,
   type RoderActionType,
 } from "./actions";
+import { toolArguments } from "../tool-arguments";
 import type { RoderFileStore } from "./files";
 import type { RoderWorkers } from "./workers";
 import type { IssuesGuard, IssuesService } from "../issues/service";
@@ -71,7 +74,8 @@ export const RODER_WORKER_ACTIONS: readonly RoderActionType[] = ["commentIssue",
 export type RoderCommandCaller = { type: "roder" } | { type: "worker"; threadId: string };
 
 function object(value: unknown, label: string): ObjectValue {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error(`${label} must be a JSON object of named fields`);
   return value as ObjectValue;
 }
 
@@ -217,7 +221,10 @@ export function createRoderCommands(options: RoderCommandOptions) {
 
   async function resolveIssue(roder: RoderAgent, reference: unknown): Promise<Issue> {
     const ref = typeof reference === "number" ? String(reference) : reference;
-    if (typeof ref !== "string" || !ref.trim()) throw new Error("issueId must be an issue id or number");
+    if (typeof ref !== "string" || !ref.trim())
+      throw new Error(
+        `issueId must be an issue id or number, such as 12. Read the board with roder_issue {roderId: "${roder.id}"} to find it`,
+      );
     const number = /^#?\d+$/.test(ref.trim()) ? Number(ref.trim().replace("#", "")) : null;
     const found = (await board(roder)).issues.find((issue) => issue.id === ref || issue.number === number);
     if (!found)
@@ -391,20 +398,32 @@ export function createRoderCommands(options: RoderCommandOptions) {
       for (const key of Object.keys(worker))
         if (key !== "objective") throw new Error(`Unknown worker field ${key}; worker takes {objective}`);
       let model: { modelProvider: string; model: string; reasoning?: string } | undefined;
-      if (action.model !== undefined) {
+      const blank = (value: unknown) => value === undefined || (typeof value === "string" && !value.trim());
+      const chosen =
+        action.model !== undefined &&
+        !(
+          action.model &&
+          typeof action.model === "object" &&
+          blank((action.model as ObjectValue).modelProvider) &&
+          blank((action.model as ObjectValue).model)
+        );
+      // A model object with no provider and no model is the default, as if omitted.
+      if (chosen) {
         const input = object(action.model, "model");
         for (const key of Object.keys(input))
           if (!["modelProvider", "model", "reasoning"].includes(key))
             throw new Error(`Unknown model field ${key}; model takes {modelProvider, model, reasoning?}`);
+        const useOwn = "or send model: null to give the worker your own model";
         if (typeof input.modelProvider !== "string" || !input.modelProvider.trim())
-          throw new Error("model.modelProvider must be a provider id");
-        if (typeof input.model !== "string" || !input.model.trim()) throw new Error("model.model must be a model id");
+          throw new Error(`model.modelProvider must be a provider id, such as openai; ${useOwn}`);
+        if (typeof input.model !== "string" || !input.model.trim())
+          throw new Error(`model.model must be a model id; ${useOwn}`);
         if (input.reasoning !== undefined && typeof input.reasoning !== "string")
-          throw new Error("model.reasoning must be a string");
+          throw new Error("model.reasoning must be a reasoning level such as low, or null for the model's default");
         model = {
           modelProvider: input.modelProvider,
           model: input.model,
-          ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning as string }),
+          ...(blank(input.reasoning) ? {} : { reasoning: input.reasoning as string }),
         };
       }
       const delegated = await workers.delegate(roder, {
@@ -533,20 +552,27 @@ export function createRoderCommands(options: RoderCommandOptions) {
 
   function roderIdOf(input: ObjectValue, roder: RoderAgent) {
     if (input.roderId !== roder.id)
-      throw new Error(`roderId must be this thread's Roder id, "${roder.id}"; a Roder acts only on itself`);
+      throw new Error(
+        `roderId must be this thread's Roder id, "${roder.id}": send that id. A Roder acts only on itself`,
+      );
   }
 
   return {
     /** Apply one command for the Roder that owns the calling thread, or one of its workers. */
     async command(roder: RoderAgent, value: unknown, caller: RoderCommandCaller = { type: "roder" }): Promise<unknown> {
-      const input = object(value, "roder_command input");
+      // null, "" and other "not given" values are dropped (electron/tool-arguments.ts).
+      const input = toolArguments(roderCommandToolSchema(), object(value, "roder_command input"));
       const commandId = input.commandId;
       if (typeof commandId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(commandId))
-        throw new Error("commandId must be 1-160 letters, digits, '.', '_', ':' or '-'");
+        throw new Error(
+          "commandId must be 1-160 letters, digits, '.', '_', ':' or '-'. Send a new unique one for each command, such as write-notes-1",
+        );
       roderIdOf(input, roder);
       const expected = input.expectedRevision;
       if (expected !== undefined && (!Number.isSafeInteger(expected) || (expected as number) < 0))
-        throw new Error("expectedRevision must be a non-negative whole number");
+        throw new Error(
+          `expectedRevision must be a whole number: the revision you last read from roder_issue {roderId: "${roder.id}"}, or null to skip the check`,
+        );
       const action = parseRoderAction(input.action);
       if (caller.type === "worker") await authorizeWorker(roder, action, caller.threadId);
       const actor = caller.type === "worker" ? caller.threadId : roder.threadId;
@@ -625,7 +651,7 @@ export function createRoderCommands(options: RoderCommandOptions) {
 
     /** The whole board, or one issue in full. */
     async issue(roder: RoderAgent, value: unknown): Promise<unknown> {
-      const input = object(value, "roder_issue input");
+      const input = toolArguments(roderIssueToolSchema, object(value, "roder_issue input"));
       roderIdOf(input, roder);
       const ledger = await load(roder);
       if (await observe(roder, ledger)) await save(roder, ledger);
