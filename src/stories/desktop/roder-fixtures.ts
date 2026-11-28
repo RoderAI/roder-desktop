@@ -87,6 +87,7 @@ export const roderFixture: RoderAgent = {
       attempts: 0,
     },
   ],
+  answers: [],
 };
 
 export const roderFileFixtures: RoderFileVersion[] = roderFilePaths.map((path, index) => ({

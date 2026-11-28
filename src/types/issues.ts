@@ -30,6 +30,23 @@ export type IssuePullRequest = { url: string; title: string };
 
 export type IssueChange = { field: string; before: string | null; after: string | null };
 
+/**
+ * Where a user's answer to a thread's question stands. `queued`: it waits in
+ * the Roder's outbox for the thread. `sent`: the thread's turn started with it.
+ * `answered`: that turn finished. `held`: it was never sent (the thread is
+ * stopped, held or gone) and the Roder has it. `cancelled`: it was queued but
+ * dropped before it went out, and the Roder has it.
+ */
+export const issueAnswerDeliveryStates = ["queued", "sent", "answered", "held", "cancelled"] as const;
+export type IssueAnswerDeliveryState = (typeof issueAnswerDeliveryStates)[number];
+export type IssueAnswerDelivery = {
+  state: IssueAnswerDeliveryState;
+  /** The thread that asked: the one that held the issue when the question was recorded. */
+  threadId: string;
+  /** Why a held or cancelled answer did not reach the thread. */
+  reason?: string;
+};
+
 export type IssueActivity = {
   id: string;
   createdAt: string;
@@ -43,6 +60,8 @@ export type IssueActivity = {
    */
   threadId?: string;
   changes?: IssueChange[];
+  /** For the user's answer to a thread's question: its delivery to that thread. */
+  delivery?: IssueAnswerDelivery;
 };
 
 export type IssueProject = {

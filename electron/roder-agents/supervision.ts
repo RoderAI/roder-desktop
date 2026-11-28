@@ -44,6 +44,7 @@ const reportLabel: Record<RoderEventKind, string> = {
   interrupted: "Worker interrupted",
   needsInput: "Worker needs input",
   userComment: "User comment",
+  answerHeld: "Answer held",
 };
 
 /** The final assistant message of a turn as `thread/read` returns it, or null. */
@@ -74,7 +75,7 @@ function interruptedSummary(hold: RoderWorker["hold"]): string {
 
 /** Whether an event blocks the issues its report goes to. */
 export function eventBlocks(event: Pick<RoderEvent, "kind" | "summary">): boolean {
-  if (event.kind === "userComment") return false;
+  if (event.kind === "userComment" || event.kind === "answerHeld") return false;
   return event.kind !== "settled" || reportStatus(event.summary) === "blocked";
 }
 
@@ -235,16 +236,39 @@ export function createRoderSupervision(options: Options) {
       });
     },
 
-    /** The user commented on an issue on the Roder's board. The comment is already in the issue. */
-    async userComment(roder: RoderAgent, issue: Issue, comment: { id: string; text: string }) {
+    /**
+     * The user commented on an issue on the Roder's board. The comment is
+     * already in the issue; `note` says where a routed answer went.
+     */
+    async userComment(roder: RoderAgent, issue: Issue, comment: { id: string; text: string }, note?: string) {
       return record(roder, {
         id: roderEventId([roder.id, "userComment", comment.id]),
         threadId: null,
         kind: "userComment",
         summary: boundedReport(
-          `The user commented on #${issue.number} ${issue.title} (issueId ${issue.id}):\n${comment.text}`,
+          `The user commented on #${issue.number} ${issue.title} (issueId ${issue.id}):\n${comment.text}${note ? `\n\n${note}` : ""}`,
         ),
         issueId: issue.id,
+        at: Date.now(),
+        acknowledged: false,
+        notified: false,
+        reported: true,
+      });
+    },
+
+    /**
+     * A routed answer was dropped before it reached its thread: the Roder has
+     * it now, with the reason. The issue's activity already says so.
+     */
+    async answerHeld(roder: RoderAgent, answer: { id: string; issueId: string; threadId: string }, note: string) {
+      return record(roder, {
+        id: roderEventId([roder.id, "answerHeld", answer.id]),
+        threadId: answer.threadId,
+        kind: "answerHeld",
+        summary: boundedReport(
+          `The user's answer (comment ${answer.id} on issueId ${answer.issueId}) did not reach its thread. ${note}`,
+        ),
+        issueId: answer.issueId,
         at: Date.now(),
         acknowledged: false,
         notified: false,

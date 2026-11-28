@@ -1,5 +1,12 @@
 import { issuesIpc } from "@/lib/issues-ipc";
-import { issueStatuses, type Issue, type IssueActivity, type IssueProject, type IssueStatus } from "@/types/issues";
+import {
+  issueStatuses,
+  type Issue,
+  type IssueActivity,
+  type IssueAnswerDelivery,
+  type IssueProject,
+  type IssueStatus,
+} from "@/types/issues";
 import type { RoderAgent, RoderWorker } from "@/types/roder-agents";
 
 /**
@@ -168,12 +175,26 @@ export function issueTimeline(activity: IssueActivity[]): TimelineItem[] {
   return items;
 }
 
-/** Who an answer hands the issue back to, mirroring the service rule: the newest linked thread, else the Roder. */
+/**
+ * Who an answer hands the issue back to, mirroring the service rule: the
+ * thread that asked while it is still linked, else the newest linked thread,
+ * else the Roder.
+ */
 export function handBackTarget(
-  issue: Pick<Issue, "threadIds">,
+  issue: Pick<Issue, "threadIds"> & Partial<Pick<Issue, "activity">>,
 ): { type: "thread"; threadId: string } | { type: "roder" } {
-  const threadId = issue.threadIds.at(-1);
+  const asking = issue.activity?.findLast((entry) => entry.kind === "question")?.threadId;
+  const threadId = asking && issue.threadIds.includes(asking) ? asking : issue.threadIds.at(-1);
   return threadId ? { type: "thread", threadId } : { type: "roder" };
+}
+
+/** The line under an answer that says how far its delivery to the asking thread got. */
+export function answerDeliveryText(delivery: IssueAnswerDelivery, thread: string): string {
+  if (delivery.state === "queued") return `Waiting to reach ${thread}`;
+  if (delivery.state === "sent") return `Sent to ${thread}`;
+  if (delivery.state === "answered") return `${thread} worked on it`;
+  const why = delivery.reason ? `: ${delivery.reason}` : "";
+  return `${delivery.state === "held" ? "Held from" : "Cancelled for"} ${thread}${why}. The Roder has it.`;
 }
 
 /**

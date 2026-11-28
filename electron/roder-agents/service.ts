@@ -25,6 +25,7 @@ import {
   type StartWorkerThread,
 } from "./workers";
 import { createRoderEventStore } from "./events";
+import { createRoderAnswers, loadRoderAnswers, roderAnswerNote } from "./answers";
 import { RODER_NEEDS_INPUT_METHODS, activityUpdateMessage, createRoderSupervision } from "./supervision";
 import type { Issue, IssueActivity } from "../../src/types/issues";
 import type { IssuesService } from "../issues/service";
@@ -34,8 +35,8 @@ type Options = {
   request: (method: string, params: unknown) => Promise<unknown>;
   notify?: () => void;
   sprites?: ReturnType<typeof createRoderAgentSpriteManager>;
-  /** The issue service a Roder's issue commands and its workers' reports go through. */
-  issues?: Pick<IssuesService, "request"> & Partial<Pick<IssuesService, "report">>;
+  /** The issue service a Roder's issue commands, its workers' reports and routed answers go through. */
+  issues?: Pick<IssuesService, "request"> & Partial<Pick<IssuesService, "report" | "answerDelivery">>;
   /** Makes a worker's git worktree and thread; without it, delegation is refused. */
   startWorker?: StartWorkerThread;
 };
@@ -112,11 +113,6 @@ export const roderAgentToolDefinitions = [
       },
       additionalProperties: false,
     },
-  },
-  {
-    name: "roder_memory_read",
-    description: "Read your Roder's NOTES.md and its current version.",
-    parameters: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "roder_command",
@@ -199,6 +195,19 @@ export const roderAgentToolDefinitions = [
   },
 ] as const;
 
+/**
+ * Tools threads made before NOTES.md moved to roder_files still call. They
+ * work but are not offered to new threads: notes are read with roder_files
+ * {path: "NOTES.md"} and written with roder_command writeFile.
+ */
+export const roderAgentLegacyToolDefinitions = [
+  {
+    name: "roder_memory_read",
+    description: "Read your Roder's NOTES.md and its current version.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+] as const;
+
 /** The thread an `item/completed` notification says was compacted, if that is what it reports. */
 function compactedThread(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
@@ -255,6 +264,11 @@ export function createRoderAgentService(options: Options) {
       } catch (error) {
         roder.lastError = `Could not record a worker report: ${String(error)}`;
       }
+      try {
+        await answers.settled(roder, worker);
+      } catch (error) {
+        roder.lastError = `Could not check a worker's answered turn: ${String(error)}`;
+      }
     },
     async onHoldReleased(roder, worker) {
       try {
@@ -263,7 +277,55 @@ export function createRoderAgentService(options: Options) {
         roder.lastError = `Could not resolve a worker's stop reports: ${String(error)}`;
       }
     },
+    async onAnswer(roder, change) {
+      const dropped = answers.changed(roder, change);
+      if (!dropped) return;
+      try {
+        await supervision.answerHeld(roder, dropped, roderAnswerNote(dropped));
+      } catch (error) {
+        roder.lastError = `Could not record a held answer: ${String(error)}`;
+      }
+    },
   });
+  // The user's answers, routed to the worker that asked (answers.ts).
+  const answers = createRoderAnswers({ workers, issues: options.issues, request: options.request });
+  let mirroring: Promise<void> = Promise.resolve();
+  /**
+   * Show every answer's latest state on its comment. It runs outside the
+   * serialized queue, since the issue service may be waiting on that queue
+   * (issues_launch); what fails is retried on the next tick.
+   */
+  function mirrorAnswers(): Promise<void> {
+    const pass = mirroring.then(async () => {
+      for (const c of roderAgents)
+        for (const shown of answers.unmirrored(c)) {
+          try {
+            await answers.mirror(shown);
+            await serial(async () => {
+              if (answers.mirrored(c, shown)) await persist();
+            });
+          } catch {
+            // The comment keeps its last state until the next pass.
+          }
+        }
+    });
+    mirroring = pass.catch(() => {});
+    return mirroring;
+  }
+  /** `serial(work)`, returning once the answers it changed are on their comments. */
+  async function mirrored<T>(work: () => Promise<T>): Promise<T> {
+    const result = await serial(work);
+    await mirrorAnswers();
+    return result;
+  }
+  /** Route a user's comment to the worker that asked, if it is a routed answer, and tell the Roder. */
+  async function routeComment(c: RoderAgent, issue: Issue, entry: IssueActivity) {
+    const answer = answers.route(c, issue, entry);
+    // The answer and its delivery are saved before anything is sent.
+    if (answer) await persist();
+    await supervision.userComment(c, issue, entry, answer ? roderAnswerNote(answer) : undefined);
+    if (answer?.state === "queued") await workers.pump(c);
+  }
   // What each Roder's thread was sent last (turn-prompt.ts).
   const turns = createRoderTurnLedgers(join(options.directory, "turns"));
   const commands = createRoderCommands({
@@ -490,12 +552,15 @@ export function createRoderAgentService(options: Options) {
     }
   }
   async function tick() {
-    return serial(async () => {
+    return mirrored(async () => {
       if (!running) return;
       for (const c of roderAgents) {
         try {
           await workers.reconcile(c);
           await supervision.catchUp(c);
+          // Answers a restart cut off between the issue's write and this Roder's.
+          for (const missed of await answers.missed(c, new Set([c.threadId, ...c.previousThreadIds])))
+            await routeComment(c, missed.issue, missed.entry);
           if (c.active) {
             const snapshot = await thread(c);
             if (object(snapshot.status).type === "idle") c.active = null;
@@ -522,7 +587,7 @@ export function createRoderAgentService(options: Options) {
     });
   }
   async function handleRequest(method: string, value: unknown = {}): Promise<unknown> {
-    return serial(async () => {
+    return mirrored(async () => {
       const params = object(value);
       if (method === "desktop/roders/list")
         return structuredClone({
@@ -613,6 +678,7 @@ export function createRoderAgentService(options: Options) {
           ...RODER_WORKER_DEFAULTS,
           workers: [],
           outbox: [],
+          answers: [],
         };
         // New Roders start with every reserved file at version 1; INSTRUCTIONS.md holds the mission given at creation.
         await files.ensure(c.id, { [RODER_INSTRUCTIONS_FILE]: mission });
@@ -744,10 +810,11 @@ export function createRoderAgentService(options: Options) {
     async onUserComment(comment: { issue: Issue; project: { roderThreadId?: string | null }; entry: IssueActivity }) {
       const roderThreadId = comment.project.roderThreadId;
       if (!roderThreadId || !roderAgents.some((entry) => entry.threadId === roderThreadId)) return;
-      await serial(async () => {
+      await mirrored(async () => {
         const c = roderAgents.find((entry) => entry.threadId === roderThreadId);
         if (!c) return;
-        await supervision.userComment(c, comment.issue, comment.entry);
+        // An answer to a worker's question also goes straight to that worker.
+        await routeComment(c, comment.issue, comment.entry);
         await tryDeliverEvents(c);
         await persist();
         options.notify?.();
@@ -891,6 +958,7 @@ export function createRoderAgentService(options: Options) {
           if (c.lastRunAt !== null) number(c.lastRunAt, "last run", 0, Number.MAX_SAFE_INTEGER);
           if (c.lastError !== null && typeof c.lastError !== "string") throw new Error("Invalid Roder error");
           loadRoderWorkerState(c);
+          loadRoderAnswers(c);
         }
         roderAgents = loaded;
         persisted = JSON.stringify({ version: 1, roders: roderAgents }, null, 2);
@@ -939,7 +1007,7 @@ export function createRoderAgentService(options: Options) {
         !roderAgents.some((c) => c.enabled && c.eventMethods.includes(method))
       )
         return;
-      return serial(async () => {
+      return mirrored(async () => {
         const params = object(value);
         // Roders that may have something to deliver now.
         const wake = new Set<RoderAgent>();
@@ -979,10 +1047,12 @@ export function createRoderAgentService(options: Options) {
       });
     },
     async handleTool(name: string, value: unknown, context: { threadId: string }): Promise<unknown> {
-      return serial(async () => {
+      return mirrored(async () => {
         const c = roderAgents.find((entry) => entry.threadId === context.threadId);
         // null, "" and other "not given" values are dropped (electron/tool-arguments.ts).
-        const definition = roderAgentToolDefinitions.find((tool) => tool.name === name);
+        const definition = [...roderAgentToolDefinitions, ...roderAgentLegacyToolDefinitions].find(
+          (tool) => tool.name === name,
+        );
         const params = object(definition ? toolArguments(definition.parameters, value) : value);
         if (!c) {
           const found = workers.find(roderAgents, context.threadId);

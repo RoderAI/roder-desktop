@@ -1,7 +1,7 @@
 // The one table of `roder_command` actions. The JSON schema, the tool description and
 // the action parser are all generated from it, so they can't drift from what
 // the command runner accepts. The commands guide (guide.ts) is generated from it too.
-import { issuePriorities, issueStatuses } from "../../src/types/issues";
+import { issueOutcomes, issuePriorities, issueStatuses } from "../../src/types/issues";
 import { roderFilePaths } from "../../src/types/roder-agents";
 import { clearable, nullable, toolArguments } from "../tool-arguments";
 
@@ -129,7 +129,7 @@ export const roderActions = [
   {
     type: "closeIssue",
     summary: "Close an issue: merged (needs a linked pull request) or dropped, with a note saying what happened.",
-    fields: [issueId, required("outcome", { type: "string", enum: ["merged", "dropped"] }), required("note", string())],
+    fields: [issueId, required("outcome", { type: "string", enum: [...issueOutcomes] }), required("note", string())],
     scope: issueScope,
   },
   {

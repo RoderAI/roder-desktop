@@ -4,6 +4,8 @@ export type DesktopAgentTool = {
   description: string;
   parameters: unknown;
   execute: (args: unknown, context: DesktopToolContext) => Promise<unknown>;
+  /** false: older threads that have the tool can still call it, but new threads aren't offered it. */
+  advertised?: false;
 };
 
 type ToolOutput = { output: string; isError: boolean };
@@ -37,7 +39,9 @@ export class DesktopAgentTools {
       ...input,
       externalTools: [
         ...existing.filter((tool) => !isRecord(tool) || !names.has(String(tool.name))),
-        ...this.tools.map(({ name, description, parameters }) => ({ name, description, parameters })),
+        ...this.tools
+          .filter((tool) => tool.advertised !== false)
+          .map(({ name, description, parameters }) => ({ name, description, parameters })),
       ],
     };
   }
