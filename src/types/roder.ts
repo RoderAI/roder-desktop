@@ -181,6 +181,12 @@ export type RoderThread = {
   name?: string | null;
   messageCount?: number | null;
   turns?: RoderTurn[];
+  /**
+   * Set when the app titled the thread itself because it is a Roder's thread or worker
+   * (src/lib/roder-thread-titles.ts). `name` and `preview` then hold the app's title, and this
+   * keeps the engine's.
+   */
+  roderTitle?: { role: "roder" | "worker"; engineName: string | null; enginePreview: string };
 };
 
 export type RoderThreadGoalStatus = "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";

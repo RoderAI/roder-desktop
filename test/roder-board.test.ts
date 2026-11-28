@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test } from "vitest";
 import { IssuesService } from "../electron/issues/service";
-import { IssueConversation } from "../src/components/roder-issue-conversation";
+import { activityText, IssueConversation, threadLabel } from "../src/components/roder-issue-conversation";
 import { RoderAgentView } from "../src/components/roder-agent-view";
 import {
   answerIssue,
@@ -265,4 +265,33 @@ test("the Overview tab lists what needs you before the board", () => {
   expect(needsYou).toBeLessThan(html.indexOf('aria-label="Issues by status"'));
   expect(html.indexOf('aria-label="Issues by status"')).toBeLessThan(html.indexOf('aria-label="Threads summary"'));
   expect(html.indexOf('aria-label="Threads summary"')).toBeLessThan(html.indexOf('aria-label="Pull requests"'));
+});
+
+test("a delegate's activity line names the worker thread by its title, not its ID", async () => {
+  const { service, project } = await board();
+  const workerId = "eb1b1e8c-7d2a-4f3e-9b1c-0a2b3c4d5e6f";
+  const { issue: created } = await service.request(
+    "desktop/issues/create",
+    { projectId: project.id, title: "Add CONTRIBUTING.md", doneCriteria: "One line" },
+    roder,
+  );
+  // What a delegate writes: the worker takes the issue and work starts.
+  const { issue } = await service.request(
+    "desktop/issues/update",
+    { id: created.id, owner: { type: "thread", threadId: workerId }, status: "in_progress" },
+    roder,
+  );
+  const delegated = issue.activity.at(-1);
+  expect(delegated.text).toBe(`Owner: ${workerId} · Status changed to In progress`);
+
+  const titled = [{ id: workerId, name: "#1 Add CONTRIBUTING.md", preview: "" }];
+  expect(activityText(delegated, titled)).toBe("Owner: #1 Add CONTRIBUTING.md · Status changed to In progress");
+  const html = renderToStaticMarkup(createElement(IssueConversation, { issue, threads: titled }));
+  expect(html).toContain("Owner: #1 Add CONTRIBUTING.md · Status changed to In progress");
+  expect(html).not.toContain(workerId);
+
+  // A thread that isn't loaded reads as a short label.
+  expect(activityText(delegated, [])).toBe("Owner: Thread eb1b1e8c · Status changed to In progress");
+  expect(threadLabel([], workerId)).toBe("Thread eb1b1e8c");
+  expect(renderToStaticMarkup(createElement(IssueConversation, { issue, threads: [] }))).not.toContain(workerId);
 });

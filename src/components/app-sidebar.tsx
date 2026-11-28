@@ -48,6 +48,7 @@ import { groupThreadsByFolder, moveSidebarProject, sidebarProjectOrder } from "@
 import { visibleThreadsForGroup } from "@/lib/sidebar-thread-visibility";
 import { readArchivedSidebarProjects, setSidebarProjectArchived } from "@/lib/sidebar-project-archive";
 import { readSidebarThreadNames, renameSidebarThread } from "@/lib/sidebar-thread-names";
+import { roderWorkerProjectPaths } from "@/lib/roder-thread-titles";
 
 export function filterRoderAgents<T extends Pick<RoderAgent, "name" | "mission" | "workspaceId">>(
   agents: T[],
@@ -181,7 +182,10 @@ export function AppSidebar({
   } = roderAgentsState;
   const subagentTracesByThread = useRoderStore((state) => state.subagentTracesByThread);
   const cloudMachines = useCloudMachinesStore((state) => state.machines);
+  const workspaces = useRoderStore((state) => state.workspaces);
   const ordinaryThreads = ordinarySidebarThreads(threads, roderAgents, subagentTracesByThread);
+  // A Roder's workers run in worktrees of their own; list them under the Roder's project.
+  const projectPaths = roderWorkerProjectPaths(ordinaryThreads, workspaces);
   const matchingThreads = ordinaryThreads.filter((thread) =>
     `${threadNames.get(thread.id) ?? thread.name ?? ""}\n${thread.preview}\n${thread.cwd}\n${thread.runner?.providerId ?? ""}\n${thread.runner?.workspace ?? ""}`
       .toLowerCase()
@@ -196,9 +200,9 @@ export function AppSidebar({
       return [];
     }
   });
-  const projectOrder = sidebarProjectOrder(ordinaryThreads, manualProjectOrder);
+  const projectOrder = sidebarProjectOrder(ordinaryThreads, manualProjectOrder, projectPaths);
   const archivedProjects = new Set(archivedProjectKeys);
-  const threadGroups = groupThreadsByFolder(matchingThreads, projectOrder, cloudMachines).filter(
+  const threadGroups = groupThreadsByFolder(matchingThreads, projectOrder, cloudMachines, projectPaths).filter(
     (group) => archivedProjects.has(group.key) === showArchivedProjects,
   );
 
