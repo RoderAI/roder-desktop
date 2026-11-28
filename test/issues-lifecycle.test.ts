@@ -42,8 +42,8 @@ type Case = {
   call: (s: Setup) => Promise<{ method: string; params: Record<string, unknown> }>;
 };
 
-// Each refusal from zuse crates/engine/src/zappers/issues.rs:28-45 (create)
-// and :557-595 (transition) applies to agents; the same call by the user
+// Each refusal of the agent lifecycle rules for create and for status
+// transitions applies to agents; the same call by the user
 // goes through.
 const refusals: Case[] = [
   {
@@ -198,7 +198,7 @@ test("a parent issue is in_progress while one of its children is", async () => {
   expect(issue.status).toBe("in_progress");
 });
 
-// Parity with zuse transition(): the evidence is any linked thread, and it is
+// As in the reference lifecycle rules, the evidence is any linked thread, and it is
 // asked for only when the status changes into in_progress.
 test("a thread that no longer owns the issue still counts as in_progress evidence", async () => {
   const { service, create } = await setup();

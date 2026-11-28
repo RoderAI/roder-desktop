@@ -1,5 +1,4 @@
-// The one table of `roder_command` actions, modelled on Zuse's `ZapperAction`
-// (crates/protocol/src/zappers.rs). The JSON schema, the tool description and
+// The one table of `roder_command` actions. The JSON schema, the tool description and
 // the action parser are all generated from it, so they can't drift from what
 // the command runner accepts. The commands guide (guide.ts) is generated from it too.
 import { issuePriorities, issueStatuses } from "../../src/types/issues";
@@ -9,7 +8,7 @@ import { clearable, nullable, toolArguments } from "../tool-arguments";
 type JsonSchema = Record<string, unknown>;
 
 /**
- * What a command's `expectedRevision` protects (Zuse `ConflictScope`). Most
+ * What a command's `expectedRevision` protects (its conflict scope). Most
  * actions touch one issue or file, so changes elsewhere since the caller read
  * the state must not reject them.
  * - `whole`: order against every change matters; any newer revision conflicts.
