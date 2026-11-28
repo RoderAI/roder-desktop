@@ -213,6 +213,22 @@ test("roder_memory_read, roder_issue and roder_wake_schedule take null-filled ca
   await roders.stop();
 });
 
+test("roder_events and roder_acknowledge take null and default-filled calls", async () => {
+  const { tool, roder, roders } = await setup();
+  for (const filled of [
+    { roderId: roder.id, threadId: null, includeAcknowledged: null },
+    { roderId: roder.id, threadId: "", includeAcknowledged: false },
+  ])
+    expect(await tool("roder_events", filled)).toEqual({ roderId: roder.id, unacknowledged: 0, events: [] });
+  expect(
+    await tool("roder_acknowledge", { roderId: roder.id, eventIds: ["unknown-id"], threadId: null }),
+  ).toMatchObject({ acknowledged: [], unknown: ["unknown-id"], remaining: 0 });
+  await expect(tool("roder_events", { roderId: null, threadId: null })).rejects.toThrow(
+    `roderId must be this thread's Roder id, "${roder.id}": send that id`,
+  );
+  await roders.stop();
+});
+
 test("every roder_command action accepts null for its optional fields", async () => {
   const { command, issues, roders, startWorker } = await setup();
   const created = await command(
