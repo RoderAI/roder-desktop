@@ -289,7 +289,7 @@ test("roder_files lists, reads one path or a version, and reads history", async 
     versions: RoderFileVersion[];
   };
   expect(history.versions.map((v) => v.version)).toEqual([2, 1]);
-  await expect(roders.handleTool("roder_files", { history: true }, thread)).rejects.toThrow(/need a path/);
+  await expect(roders.handleTool("roder_files", { history: true }, thread)).rejects.toThrow(/needs a path/);
   await expect(roders.handleTool("roder_files", { path: "../roders.json" }, thread)).rejects.toThrow(
     /Unknown Roder file/,
   );

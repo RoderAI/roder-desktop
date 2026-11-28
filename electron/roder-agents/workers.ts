@@ -75,7 +75,8 @@ function whole(value: unknown, label: string, min: number, max: number): number 
   return value as number;
 }
 function string(value: unknown, label: string, max = 4000): string {
-  if (typeof value !== "string" || !value.trim() || value.length > max) throw new Error(`Invalid ${label}`);
+  if (typeof value !== "string" || !value.trim() || value.length > max)
+    throw new Error(`Invalid ${label}: send non-empty text of at most ${max} characters`);
   return value;
 }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

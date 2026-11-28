@@ -1,20 +1,22 @@
+import { nullable, toolArguments } from "../tool-arguments";
+
 export const roderAgentCreateTool = {
   name: "roder_create",
   description:
-    "Create a paused Roder for a workspace. Use only when the user asks to create one. Omit workspace selectors to use the calling thread's workspace, or pass workspaceName for an existing workspace by name. Does not enable scheduled or proactive runs.",
+    "Create a paused Roder for a workspace. Use only when the user asks to create one. Omit workspace selectors (or send null) to use the calling thread's workspace, or pass workspaceName for an existing workspace by name. Does not enable scheduled or proactive runs.",
   parameters: {
     type: "object",
     properties: {
       name: { type: "string", description: "Display name", maxLength: 120 },
       mission: { type: "string", description: "Long-lived mission", maxLength: 16000 },
-      workspaceId: { type: "string", description: "Existing workspace ID; defaults to this thread's workspace" },
-      workspaceName: {
-        type: "string",
-        description: "Existing workspace name, resolved without guessing; do not combine with workspaceId",
-      },
-      modelProvider: { type: "string" },
-      model: { type: "string" },
-      reasoning: { type: "string" },
+      workspaceId: nullable({ type: "string" }, "Existing workspace ID; null or omitted: this thread's workspace"),
+      workspaceName: nullable(
+        { type: "string" },
+        "Existing workspace name, resolved without guessing; do not combine with workspaceId. null or omitted: none",
+      ),
+      modelProvider: nullable({ type: "string" }, "null or omitted: the default model"),
+      model: nullable({ type: "string" }, "null or omitted: the default model"),
+      reasoning: nullable({ type: "string" }, "null or omitted: the model's default"),
     },
     required: ["name", "mission"],
     additionalProperties: false,
@@ -32,8 +34,10 @@ export async function listRoderAgentWorkspaces(
   args: unknown,
   request: (method: string, params: unknown) => Promise<unknown>,
 ): Promise<unknown> {
-  if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length)
-    throw new Error("Expected an empty object");
+  // Some providers send null, or an object of nulls, for a tool without arguments.
+  const input = args === null || args === undefined ? {} : args;
+  if (typeof input !== "object" || Array.isArray(input) || Object.values(input).some((v) => v !== null))
+    throw new Error("roder_workspaces takes no arguments: send an empty object {}");
   return request("workspace/list", {});
 }
 
@@ -42,10 +46,13 @@ export async function createRoderAgentFromTool(
   threadId: string,
   request: (method: string, params: unknown) => Promise<unknown>,
 ): Promise<unknown> {
-  if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Expected an object");
-  const input = { ...args } as Record<string, unknown>;
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    throw new Error("Expected an object: send {name, mission} and any optional fields");
+  // null and empty optional fields are dropped (electron/tool-arguments.ts).
+  const input = toolArguments(roderAgentCreateTool.parameters, args);
   const allowed = new Set(Object.keys(roderAgentCreateTool.parameters.properties));
-  if (Object.keys(input).some((key) => !allowed.has(key))) throw new Error("Unexpected Roder argument");
+  const unknown = Object.keys(input).find((key) => !allowed.has(key));
+  if (unknown) throw new Error(`Unexpected Roder argument ${unknown}; roder_create takes ${[...allowed].join(", ")}`);
   for (const [key, maximum] of Object.entries({
     name: 120,
     mission: 16000,
@@ -57,12 +64,8 @@ export async function createRoderAgentFromTool(
   })) {
     const value = input[key];
     if (value === undefined && key !== "name" && key !== "mission") continue;
-    // Some tool providers supply empty strings for omitted optional fields.
-    if (typeof value === "string" && !value.trim() && key !== "name" && key !== "mission") {
-      delete input[key];
-      continue;
-    }
-    if (typeof value !== "string" || !value.trim() || value.length > maximum) throw new Error(`Invalid Roder ${key}`);
+    if (typeof value !== "string" || !value.trim() || value.length > maximum)
+      throw new Error(`Invalid Roder ${key}: send non-empty text of at most ${maximum} characters`);
   }
   if (!!input.model !== !!input.modelProvider) throw new Error("Choose both model and model provider");
   if (input.workspaceId && input.workspaceName) throw new Error("Choose either workspaceId or workspaceName");

@@ -67,7 +67,10 @@ function filePath(value: unknown): RoderFilePath {
   return value;
 }
 function versionNumber(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`Invalid ${label}`);
+  if (!Number.isSafeInteger(value) || (value as number) < 0)
+    throw new Error(
+      `Invalid ${label}: use a whole version number, as roder_files lists them (every file starts at version 1)`,
+    );
   return value as number;
 }
 function roderDirectory(root: string, roderId: string) {
@@ -182,7 +185,10 @@ export function createRoderFileStore(root: string) {
   async function readVersion(roderId: string, index: Index, path: RoderFilePath, version?: number) {
     const versions = index.files[path];
     const entry = version === undefined ? versions.at(-1) : versions[version - 1];
-    if (!entry) throw new Error(`${path} has no version ${version}; its current version is ${versions.length}`);
+    if (!entry)
+      throw new Error(
+        `${path} has no version ${version}; its current version is ${versions.length}. Omit version to read that one`,
+      );
     return { ...entry, content: await readFile(contentPath(roderId, path, entry.version), "utf8") };
   }
   function checkWrite(index: Index, path: RoderFilePath, expectedVersion: number, author: RoderFileAuthor) {

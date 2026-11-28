@@ -14,7 +14,8 @@ import {
 import { isRoderGuidePath, roderGuideFile, roderGuides, roderGuidePaths } from "./guide";
 import { composeRoderTurn, createRoderTurnLedgers } from "./turn-prompt";
 import type { createRoderAgentSpriteManager } from "./sprites";
-import { roderCommandDescription, roderCommandToolSchema } from "./actions";
+import { roderCommandDescription, roderCommandToolSchema, roderIssueToolSchema } from "./actions";
+import { nullable, toolArguments } from "../tool-arguments";
 import { createRoderCommands } from "./commands";
 import {
   RODER_WORKER_DEFAULTS,
@@ -46,7 +47,8 @@ function clip(value: string, max: number): string {
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 function object(value: unknown): ObjectValue {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Expected an object: send the arguments as a JSON object of named fields");
   return value as ObjectValue;
 }
 function text(value: unknown, label: string, maximum = 16000): string {
@@ -76,13 +78,22 @@ export const roderAgentToolDefinitions = [
   {
     name: "roder_files",
     description:
-      "Read your Roder's versioned files: INSTRUCTIONS.md (your purpose), AGENTS.md (the user's rules; only the user edits it), NOTES.md (your notes), WORKERS.md (rules for workers) and DIGEST.md, and the app's read-only guides under guide/. With no path, list every file with its current version and every guide. With path, read that file or guide, or an older version of a file with version. With path and history: true, list a file's versions newest first.",
+      "Read your Roder's versioned files: INSTRUCTIONS.md (your purpose), AGENTS.md (the user's rules; only the user edits it), NOTES.md (your notes), WORKERS.md (rules for workers) and DIGEST.md, and the app's read-only guides under guide/. With no path, list every file with its current version and every guide. With path, read that file or guide, or an older version of a file with version. With path and history: true, list a file's versions newest first. Guides have one version: version and history don't apply to them. Send null (or omit) for any field you don't need.",
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string", enum: [...roderFilePaths, ...roderGuidePaths] },
-        version: { type: "integer", minimum: 1 },
-        history: { type: "boolean" },
+        path: nullable(
+          { type: "string", enum: [...roderFilePaths, ...roderGuidePaths] },
+          "The file or guide to read. null or omitted lists every file and guide.",
+        ),
+        version: nullable(
+          { type: "integer", minimum: 1 },
+          "An older version of a file to read. null, 0 or omitted reads the current version; ignored for guides.",
+        ),
+        history: nullable(
+          { type: "boolean" },
+          "true lists the file's versions instead of reading it. null, false or omitted reads it.",
+        ),
       },
       additionalProperties: false,
     },
@@ -101,15 +112,7 @@ export const roderAgentToolDefinitions = [
     name: "roder_issue",
     description:
       "Read your Roder's issue board: supply roderId to get every issue (descriptions shortened, recent activity) and the current revision. Supply roderId and issueId (its id or number) to read one issue in full, including its whole description and activity.",
-    parameters: {
-      type: "object",
-      properties: {
-        roderId: { type: "string", description: "Your Roder id." },
-        issueId: { type: "string", description: "An issue id or number. Omit to read the whole board." },
-      },
-      required: ["roderId"],
-      additionalProperties: false,
-    },
+    parameters: roderIssueToolSchema,
   },
   {
     name: "roder_wake_schedule",
@@ -230,11 +233,14 @@ export function createRoderAgentService(options: Options) {
     await turns.write(c.id, turn.ledger);
     return turn.text;
   }
-  /** One of the Roder's files, or one of the app's read-only guides. */
+  /**
+   * One of the Roder's files, or one of the app's read-only guides. Guides
+   * have one version, so any `version` sent with a guide is ignored: models
+   * often fill it in (ZAP-17).
+   */
   async function readFileOrGuide(c: RoderAgent, path: unknown, version: unknown) {
-    if (!isRoderGuidePath(path)) return files.read(c.id, path, version);
-    if (version !== undefined) throw new Error("Guides have no versions");
-    return roderGuideFile(path);
+    if (isRoderGuidePath(path)) return roderGuideFile(path);
+    return files.read(c.id, path, version);
   }
   /**
    * Moves the Roder to a new thread started with the current tool set. Its
@@ -803,7 +809,9 @@ export function createRoderAgentService(options: Options) {
     async handleTool(name: string, value: unknown, context: { threadId: string }): Promise<unknown> {
       return serial(async () => {
         const c = roderAgents.find((entry) => entry.threadId === context.threadId);
-        const params = object(value);
+        // null, "" and other "not given" values are dropped (electron/tool-arguments.ts).
+        const definition = roderAgentToolDefinitions.find((tool) => tool.name === name);
+        const params = object(definition ? toolArguments(definition.parameters, value) : value);
         if (!c) {
           const found = workers.find(roderAgents, context.threadId);
           if (!found) {
@@ -821,20 +829,45 @@ export function createRoderAgentService(options: Options) {
           return commands.command(found.roder, params, { type: "worker", threadId: context.threadId });
         }
         if (name === "roder_files") {
+          // Without a path it lists; a filled-in version has nothing to apply to.
           if (params.path === undefined) {
-            if (params.history !== undefined || params.version !== undefined)
-              throw new Error("history and version need a path");
+            if (params.history === true)
+              throw new Error(
+                'history needs a path: send {path: "NOTES.md", history: true} for one file\'s versions, or {} to list every file with its current version',
+              );
             return {
               files: await files.list(c.id),
               guides: roderGuides().map(({ path, when }) => ({ path, readOnly: true, when })),
             };
           }
+          if (params.history !== undefined && typeof params.history !== "boolean")
+            throw new Error("history must be true to list versions, or false or null to read the file");
+          if (isRoderGuidePath(params.path)) {
+            const guide = roderGuideFile(params.path);
+            if (params.history !== true) return guide;
+            // A guide's history is the guide itself, so a history read still gets an answer it can use.
+            return {
+              ...guide,
+              versions: [{ path: guide.path, version: guide.version, readOnly: true }],
+              note: "Guides are part of the app and have only this one version; read them with {path} alone.",
+            };
+          }
           if (params.history === true) {
-            if (isRoderGuidePath(params.path)) throw new Error("Guides have no versions");
-            if (params.version !== undefined) throw new Error("Use either history or version, not both");
+            if (params.version !== undefined)
+              throw new Error(
+                `Use either history or version, not both: send {path: "${String(params.path)}", history: true} to list the versions, or {path, version} to read one`,
+              );
             return { path: params.path, versions: await files.history(c.id, params.path) };
           }
-          return readFileOrGuide(c, params.path, params.version);
+          const file = await files.read(c.id, params.path, params.version);
+          const [latest] = await files.history(c.id, file.path);
+          if (latest && latest.version !== file.version)
+            return {
+              ...file,
+              currentVersion: latest.version,
+              note: `This is version ${file.version}; the current version is ${latest.version}. Omit version to read it.`,
+            };
+          return file;
         }
         if (name === "roder_memory_read") {
           const notes = await files.read(c.id, RODER_NOTES_FILE);

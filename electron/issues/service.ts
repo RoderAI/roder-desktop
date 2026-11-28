@@ -73,7 +73,7 @@ function nullableText(value: unknown, field: string): string | null {
 }
 
 function oneOf<T extends string>(value: unknown, values: readonly T[], field: string): T {
-  if (!values.includes(value as T)) throw new Error(`Invalid issue ${field}`);
+  if (!values.includes(value as T)) throw new Error(`Invalid issue ${field}: use one of ${values.join(", ")}`);
   return value as T;
 }
 
