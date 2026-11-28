@@ -2830,3 +2830,51 @@ function storeThread(id: string, workspaceId: string, rootId: string, cwd: strin
     turns: [],
   };
 }
+
+test("a thread the app started itself takes the engine's title once its turn starts", async () => {
+  const worker = {
+    id: "worker-1",
+    preview: "Untitled thread",
+    modelProvider: "codex",
+    model: "m",
+    createdAt: 1770000300,
+    updatedAt: 1770000300,
+    status: { type: "idle", activeTurnId: null, activeFlags: [] },
+    cwd: "/workspace/worktree",
+    turns: [],
+  } as unknown as RoderThread;
+  const request = vi.fn<(method: string, params?: unknown) => Promise<unknown>>(async (method) => {
+    if (method === "thread/list")
+      return {
+        data: [
+          { ...worker, name: '[From the Roder "Release"] Add CONTRIBUTING.md', preview: "Add CONTRIBUTING.md" },
+          { ...worker, id: "thread-2", name: "[Roder turn context: added by the app", preview: "x" },
+        ],
+        nextCursor: null,
+      };
+    return {};
+  });
+  const useRoderStore = await loadRoderStore(request);
+  // A Roder's worker: started by the main process, so the renderer never typed its first message.
+  useRoderStore.getState().applyNotification({ method: "thread/started", params: { thread: worker } });
+  useRoderStore.getState().applyNotification({
+    method: "thread/started",
+    params: { thread: { ...worker, id: "thread-2", name: "Ship it", preview: "Ship it" } },
+  });
+  expect(useRoderStore.getState().threads.find((thread) => thread.id === "worker-1")?.preview).toBe("Untitled thread");
+
+  useRoderStore.getState().applyNotification({ method: "turn/completed", params: { threadId: "worker-1" } });
+  await vi.waitFor(() =>
+    expect(useRoderStore.getState().threads.find((thread) => thread.id === "worker-1")?.name).toBe(
+      "Add CONTRIBUTING.md",
+    ),
+  );
+
+  // Only the untitled thread is touched: another thread keeps the title it has here.
+  expect(useRoderStore.getState().threads.find((thread) => thread.id === "thread-2")?.name).toBe("Ship it");
+
+  // A titled thread needs no second look.
+  request.mockClear();
+  useRoderStore.getState().applyNotification({ method: "turn/completed", params: { threadId: "worker-1" } });
+  expect(request).not.toHaveBeenCalledWith("thread/list", expect.anything());
+});
