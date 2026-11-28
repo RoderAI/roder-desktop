@@ -874,6 +874,13 @@ function getIssuesService(): IssuesService {
         });
     },
     launchIssue,
+    // A comment on a Roder's board is an event that wakes the Roder (slice 7).
+    onUserComment: (comment) => {
+      if (roderAgentService)
+        void roderAgentService.onUserComment(comment).catch(() => {
+          recordAppServerEvent("error", "desktop/roders", "Could not record a comment for the Roder");
+        });
+    },
   });
   return issuesService;
 }
@@ -1111,6 +1118,11 @@ async function requestEngine(method: string, params: unknown, enrichRoderAgentCo
       throw error;
     }
   }
+  // A Stop from a worker thread's own view is the user's: only they restart it (slice 7 holds).
+  if (method === "turn/interrupt" && enrichRoderAgentContext && roderAgentService)
+    await roderAgentService
+      .userInterrupted((params as { threadId?: unknown } | null)?.threadId)
+      .catch(() => {});
   if (method === "turn/start") {
     params = await applyDesktopTurnPolicy(
       (rpcMethod, rpcParams) => roder.request(rpcMethod, rpcParams),
