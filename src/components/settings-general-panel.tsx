@@ -1,6 +1,7 @@
 import { Check, Save } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { BACKEND_ORDER, backendDisplayName } from "@/components/agent-backend-picker";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -41,12 +42,9 @@ export function GeneralSettingsPanel(): React.JSX.Element {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const backendOrder: AgentBackendId[] = ["roder", "codex", "antigravity"];
+  const backendOrder = BACKEND_ORDER;
   const backendItems = Object.fromEntries(
-    backendOrder.map((id) => [
-      id,
-      agentBackends[id]?.name ?? (id === "codex" ? "Codex" : id === "antigravity" ? "Antigravity" : "Roder"),
-    ]),
+    backendOrder.map((id) => [id, agentBackends[id]?.name ?? backendDisplayName(id)]),
   );
 
   async function handleSelectBackend(next: AgentBackendId): Promise<void> {
@@ -126,8 +124,9 @@ export function GeneralSettingsPanel(): React.JSX.Element {
             value={activeBackend}
             disabled={switchingBackend}
             onValueChange={(value) => {
-              if (value === "roder" || value === "codex" || value === "antigravity") {
-                void handleSelectBackend(value);
+              const backend = backendOrder.find((id) => id === value);
+              if (backend) {
+                void handleSelectBackend(backend);
               }
             }}
           >
