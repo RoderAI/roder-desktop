@@ -10,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CdpSession, listPageTargets, sleep, waitFor } from "./lib/cdp.mjs";
 import {
@@ -67,6 +67,9 @@ const askRequest = (issueNumber) =>
   '"Should CONTRIBUTING.md also link to a code of conduct?" I will answer on the issue. Do nothing else this turn.';
 const answer = "No. Keep CONTRIBUTING.md to the one line.";
 
+/** The app's own text, which must never show as a thread title (roder-turn-message.ts, worker-brief.ts). */
+const appText = /\[Roder turn context|\[End of Roder turn context|\[From the Roder "/;
+
 /** @type {{ step: string; title: string; status: "pass" | "fail" | "pending" | "skipped"; detail: string }[]} */
 const results = [];
 const bugs = [];
@@ -106,13 +109,13 @@ const startedAt = new Date().toISOString();
 const keychainDir =
   modelProvider === "claude-code" && !args["no-keychain-link"] ? join(homedir(), "Library", "Keychains") : null;
 const sandbox = createSandbox({ authDir, keychainDir });
-const cdpPort = await freePort();
+let cdpPort = await freePort();
 const primaryBefore = checkoutState(sandbox.scratch);
 const originMain = git(sandbox.scratch, ["rev-parse", "origin/main"]);
 console.log(`Sandbox: ${sandbox.root}`);
 console.log(`Model: ${modelProvider}:${modelId}, sign-in store linked from ${authDir}`);
 
-const app = launchApp({ sandbox, cdpPort, logPath: join(outDir, "app.log") });
+let app = launchApp({ sandbox, cdpPort, logPath: join(outDir, "app.log") });
 let page;
 let lsofHits = [];
 
@@ -129,7 +132,7 @@ try {
 } finally {
   // What the app's processes hold open, while they are still alive.
   const pids = [...new Set([...processTree(app.child.pid), ...processesMatching(sandbox.root)])];
-  lsofHits = openFilesUnder(pids, profileDirs);
+  lsofHits.push(...openFilesUnder(pids, profileDirs));
   if (args["keep-open"]) {
     writeFileSync(join(outDir, "session.json"), JSON.stringify({ sandbox, cdpPort }, null, 2));
     console.log(
@@ -149,26 +152,7 @@ process.exit(failed ? 1 : 0);
 // --- The flow ---------------------------------------------------------------------------------
 
 async function run() {
-  const target = await waitFor(
-    "the app window",
-    async () => (await listPageTargets(cdpPort)).find((entry) => !entry.url.startsWith("devtools://")),
-    { timeoutMs: minutes(4), intervalMs: 1000 },
-  );
-  page = await CdpSession.connect(target.webSocketDebuggerUrl);
-  await page.send("Emulation.setDeviceMetricsOverride", {
-    width: 1440,
-    height: 1000,
-    deviceScaleFactor: 2,
-    mobile: false,
-  });
-  await waitFor("the engine", () => page.evaluate(async () => (await window.roderDesktop.status()).state === "ready"), {
-    timeoutMs: minutes(3),
-  });
-  check(
-    (await page.evaluate(() => window.roderDesktop.homeDir)) === sandbox.home,
-    "The app is not running against the sandbox home",
-  );
-  await waitFor("the sidebar", () => clickButton({ label: "Add project", dryRun: true }));
+  await connect();
 
   let roder;
   let issue;
@@ -206,10 +190,17 @@ async function run() {
     ],
     ["8", "askUser, then Answer and hand back from the Roder page", async () => askAndAnswer(roder, issue)],
     ["9", "Fresh conversation keeps files, issues and workers", async () => freshConversation(roder)],
+    [
+      "9b",
+      "After a restart, thread titles are the app's and workers sit under the Roder's project",
+      async () => restartAndCheckTitles(roder, issue, worker),
+    ],
     ["10", "The Roder page tabs show the state", async () => showTabs(roder, issue, worker)],
   ];
+  // "9b" runs between 9 and 10.
+  const order = (step) => Number(step.replace(/b$/, ".5"));
   for (const [step, title, body] of steps) {
-    if (Number(step) > stopAfter) {
+    if (order(step) > stopAfter) {
       record(step, title, "skipped", "--stop-after");
       continue;
     }
@@ -225,6 +216,30 @@ async function run() {
         throw new Error(`Step ${step} failed; the rest of the flow depends on it`);
     }
   }
+}
+
+/** Attaches to the app window and waits for the engine and the sidebar. */
+async function connect() {
+  const target = await waitFor(
+    "the app window",
+    async () => (await listPageTargets(cdpPort)).find((entry) => !entry.url.startsWith("devtools://")),
+    { timeoutMs: minutes(4), intervalMs: 1000 },
+  );
+  page = await CdpSession.connect(target.webSocketDebuggerUrl);
+  await page.send("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await waitFor("the engine", () => page.evaluate(async () => (await window.roderDesktop.status()).state === "ready"), {
+    timeoutMs: minutes(3),
+  });
+  check(
+    (await page.evaluate(() => window.roderDesktop.homeDir)) === sandbox.home,
+    "The app is not running against the sandbox home",
+  );
+  await waitFor("the sidebar", () => clickButton({ label: "Add project", dryRun: true }));
 }
 
 // --- Step 1 -----------------------------------------------------------------------------------
@@ -657,6 +672,89 @@ function fileVersions(roderId) {
     .sort();
 }
 
+// --- Step 9b ----------------------------------------------------------------------------------
+
+/**
+ * Quits the app and starts it again on the same sandbox, then reads the sidebar. The engine titles
+ * a Roder's thread and a worker from their first messages, which start with the app's own text;
+ * after a restart only the app's stored state can name them.
+ */
+async function restartAndCheckTitles(roder, issue, worker) {
+  check(issue && worker, "No issue and worker to check the titles of");
+  await restartApp();
+  const current = issueStore().issues.find((entry) => entry.id === issue.id);
+  const workerTitle = `#${current.number} ${current.title.replace(/\s+/g, " ").trim()}`;
+  const previousTitle = `${roder.name} · Conversation 1`;
+  const project = basename(sandbox.scratch);
+  const groups = await waitFor(
+    "the sidebar to list the Roder's threads under their titles",
+    async () => {
+      const listed = await sidebarGroups();
+      const titles = listed.flatMap((group) => group.threads);
+      return titles.includes(workerTitle) && titles.includes(previousTitle) && listed;
+    },
+    { timeoutMs: 60_000, intervalMs: 1000 },
+  ).catch(async (error) => {
+    throw new Error(`${error.message}; the sidebar lists ${JSON.stringify(await sidebarGroups())}`);
+  });
+  const worktreeGroups = groups.filter((group) => group.title.startsWith("worktree-"));
+  check(
+    !worktreeGroups.length,
+    `The sidebar lists worktree projects: ${worktreeGroups.map((g) => g.title).join(", ")}`,
+  );
+  const home = groups.find((group) => group.title === project);
+  check(home, `The sidebar has no ${project} project`);
+  check(home.threads.includes(workerTitle), `The worker is not under ${project}: ${JSON.stringify(groups)}`);
+  check(home.threads.includes(previousTitle), `The Roder's earlier thread is not under ${project}`);
+  const marked = groups.flatMap((group) => group.threads).filter((title) => appText.test(title));
+  check(!marked.length, `Sidebar titles carry the app's text: ${JSON.stringify(marked)}`);
+  await page.evaluate(() =>
+    document.querySelector('section[aria-label="Projects"]')?.parentElement?.setAttribute("data-e2e", "sidebar-lists"),
+  );
+  await shot("09b-sidebar-after-restart", '[data-e2e="sidebar-lists"]');
+
+  // The Threads page lists every thread, the Roder's current one too.
+  await page.evaluate(() => (location.hash = "#/threads"));
+  const threadsPage = await waitFor(
+    "the Threads page to list the Roder's thread",
+    async () => {
+      const text = await page.evaluate(() => document.body.innerText);
+      return text.includes(workerTitle) && text.includes(roder.name) && text;
+    },
+    { timeoutMs: 30_000 },
+  );
+  check(!appText.test(threadsPage), "The Threads page shows the app's text in a title");
+  check(!threadsPage.includes("Untitled thread"), "The Threads page lists an Untitled thread");
+  return `relaunched on the same profile; "${workerTitle}" and "${previousTitle}" under ${project}, no worktree project, no app text in a title`;
+}
+
+async function restartApp() {
+  // What the first app's processes hold open, before they go.
+  const pids = [...new Set([...processTree(app.child.pid), ...processesMatching(sandbox.root)])];
+  lsofHits.push(...openFilesUnder(pids, profileDirs));
+  page?.close();
+  page = undefined;
+  await app.stop();
+  await sleep(1500);
+  cdpPort = await freePort();
+  app = launchApp({ sandbox, cdpPort, logPath: join(outDir, "app-after-restart.log") });
+  await connect();
+}
+
+/** The sidebar's projects, each with the titles of the threads it shows. */
+function sidebarGroups() {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('section[aria-label="Projects"] section')].map((group) => ({
+      title: (group.querySelector('[aria-label^="New agent in "]')?.getAttribute("aria-label") ?? "").slice(
+        "New agent in ".length,
+      ),
+      threads: [...group.querySelectorAll(".thread-row > button:first-of-type > span:first-child")].map((label) =>
+        label.innerText.trim(),
+      ),
+    })),
+  );
+}
+
 // --- Step 10 ----------------------------------------------------------------------------------
 
 async function showTabs(roder, issue, worker) {
@@ -683,6 +781,8 @@ async function showTabs(roder, issue, worker) {
       "Issues does not show the issue and its done criteria",
     );
     check(shown.includes(answer), "Issues does not show the user's answer");
+    if (worker) check(!shown.includes(worker.threadId), "Issues shows the worker's raw thread ID");
+    check(!appText.test(shown), "Issues shows the app's text in a title");
   }
   await shot("10-issues", rodersPage);
   seen.push("Issues");
@@ -694,6 +794,7 @@ async function showTabs(roder, issue, worker) {
     check(threads.includes(branch), `Threads does not show the worker's branch ${branch}`);
     check(threads.includes(`#${issue.number}`), "Threads does not show the worker's issue");
     check(!threads.includes("Untitled thread"), "Threads shows the worker as Untitled thread");
+    check(!appText.test(threads), "Threads shows the app's text in a title");
   }
   await shot("10-threads", rodersPage);
   seen.push("Threads");

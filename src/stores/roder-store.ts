@@ -2,6 +2,10 @@ import { create } from "zustand";
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { roderIpc } from "@/lib/roder-ipc";
+import { roderAgentsIpc } from "@/lib/roder-agents-ipc";
+import { useIssuesStore } from "@/lib/issues-ipc";
+import { roderThreadTitles, withRoderThreadTitle, type RoderThreadTitles } from "@/lib/roder-thread-titles";
+import type { RoderAgent } from "@/types/roder-agents";
 import { worktreeMatchesFolder, type DraftWorktree, type WorktreeSetupStep } from "@/lib/local-worktrees";
 import { commandInvocationText, type CommandInvocation } from "@/lib/roder-commands";
 import {
@@ -104,6 +108,10 @@ type RoderStore = {
   subagentLifecycleByThread: SubagentLifecycleByThread;
   teamLeadThreadByTeamId: Record<string, string>;
   teamMemberTitlesByKey: Record<string, string>;
+  /** The app's titles for Roder threads and workers; applied to `threads` and `threadDetails`. */
+  roderThreadTitles: RoderThreadTitles | null;
+  /** Reads the Roder registry again and re-titles its threads. */
+  refreshRoderThreadTitles: () => Promise<void>;
   activeThreadId: string;
   backStack: NavigationEntry[];
   forwardStack: NavigationEntry[];
@@ -553,6 +561,9 @@ function patchThreadDetails(
 }
 
 let threadHistoryRequestId = 0;
+let roderTitlesGeneration = 0;
+/** The Roders the current `roderThreadTitles` were made from, to re-title when issues change. */
+let titledRoders: RoderAgent[] = [];
 
 export const useRoderStore = create<RoderStore>()(
   persist(
@@ -574,6 +585,18 @@ export const useRoderStore = create<RoderStore>()(
       subagentLifecycleByThread: {},
       teamLeadThreadByTeamId: {},
       teamMemberTitlesByKey: {},
+      roderThreadTitles: null,
+      refreshRoderThreadTitles: async () => {
+        const generation = ++roderTitlesGeneration;
+        try {
+          const { roders } = await roderAgentsIpc.list();
+          if (generation !== roderTitlesGeneration) return;
+          titledRoders = roders;
+          set({ roderThreadTitles: roderThreadTitles(roders, useIssuesStore.getState().issues) });
+        } catch {
+          // Keep the titles there are; the next change notification tries again.
+        }
+      },
       activeThreadId: "",
       backStack: [],
       forwardStack: [],
@@ -629,6 +652,7 @@ export const useRoderStore = create<RoderStore>()(
 
       bootstrap: async () => {
         set({ busy: true, error: null });
+        void get().refreshRoderThreadTitles();
         try {
           const readyStatus = await roderIpc.start();
           const [status, threadResult, modelResult, providerResult, settings, workspaceResult, backendsSnapshot] =
@@ -1967,6 +1991,7 @@ export const useRoderStore = create<RoderStore>()(
         }),
       applyStderr: (message) => set((state) => ({ stderr: [message, ...state.stderr].slice(0, 8) })),
       applyNotification: (notification) => {
+        if (notification.method === "desktop/roders/changed") void get().refreshRoderThreadTitles();
         set((state) => reduceNotification(state, notification));
         // The engine titles a thread from its first message and sends no rename. A thread the main
         // process started (a Roder's worker) never had a prompt typed here, so it would stay
@@ -1981,10 +2006,8 @@ export const useRoderStore = create<RoderStore>()(
           .then((result) => {
             const listed = (result.data ?? []).find((entry) => entry.id === threadId);
             if (!listed || isUntitledThread(listed)) return;
-            const patch = {
-              name: withoutRoderSender(listed.name ?? listed.preview),
-              preview: withoutRoderSender(listed.preview),
-            };
+            // The engine's title as it is; the subscription below the store puts on the app's own title.
+            const patch = { name: listed.name ?? listed.preview, preview: listed.preview };
             set((state) => ({
               threads: patchThread(state.threads, threadId, patch),
               threadDetails: patchThreadDetails(state.threadDetails, threadId, patch),
@@ -2023,6 +2046,39 @@ export const useRoderStore = create<RoderStore>()(
     },
   ),
 );
+
+// The app's own titles for Roder threads and workers (roder-thread-titles.ts). Threads arrive here
+// from many places (lists, reads, notifications), each with the engine's title, so the titles are
+// put on after every change instead of at each of them. Only threads that changed are looked at.
+useRoderStore.subscribe((state, previous) => {
+  const titles = state.roderThreadTitles;
+  const recheck = titles !== previous.roderThreadTitles;
+  if (!recheck && state.threads === previous.threads && state.threadDetails === previous.threadDetails) return;
+  const previousThreads = new Set(recheck ? [] : previous.threads);
+  let threadsChanged = false;
+  const threads = state.threads.map((thread) => {
+    if (previousThreads.has(thread)) return thread;
+    const titled = withRoderThreadTitle(thread, titles);
+    if (titled !== thread) threadsChanged = true;
+    return titled;
+  });
+  let threadDetails = state.threadDetails;
+  for (const [id, thread] of Object.entries(state.threadDetails)) {
+    if (!recheck && previous.threadDetails[id] === thread) continue;
+    const titled = withRoderThreadTitle(thread, titles);
+    if (titled === thread) continue;
+    if (threadDetails === state.threadDetails) threadDetails = { ...state.threadDetails };
+    threadDetails[id] = titled;
+  }
+  if (threadsChanged || threadDetails !== state.threadDetails)
+    useRoderStore.setState({ ...(threadsChanged ? { threads } : {}), threadDetails });
+});
+
+// A worker's title is its issue's, so a renamed or newly linked issue re-titles it.
+useIssuesStore.subscribe((state, previous) => {
+  if (state.issues === previous.issues || !useRoderStore.getState().roderThreadTitles) return;
+  useRoderStore.setState({ roderThreadTitles: roderThreadTitles(titledRoders, state.issues) });
+});
 
 type PersistedRoderState = Pick<
   RoderStore,
@@ -2876,11 +2932,6 @@ function preserveOptimisticThreadTitle(incoming: RoderThread, existing: RoderThr
     name: existing.name ?? existing.preview,
     preview: existing.preview,
   };
-}
-
-/** A worker's first message starts with who sent it (worker-brief.ts); a title reads better without. */
-function withoutRoderSender(title: string): string {
-  return title.replace(/^\[From the Roder "[^"]*"\]\s*/u, "");
 }
 
 function isUntitledThread(thread: RoderThread): boolean {
