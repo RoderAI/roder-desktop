@@ -81,7 +81,11 @@ export const roderAgentToolDefinitions = [
       type: "object",
       properties: {
         path: { type: "string", enum: [...roderFilePaths, ...roderGuidePaths] },
-        version: { type: "integer", minimum: 1 },
+        version: {
+          type: "integer",
+          minimum: 1,
+          description: "An older version of a file to read. Omit it to read the current version.",
+        },
         history: { type: "boolean" },
       },
       additionalProperties: false,
@@ -834,7 +838,18 @@ export function createRoderAgentService(options: Options) {
             if (params.version !== undefined) throw new Error("Use either history or version, not both");
             return { path: params.path, versions: await files.history(c.id, params.path) };
           }
-          return readFileOrGuide(c, params.path, params.version);
+          // Models fill optional arguments with placeholders (version: 1, history: false). A guide
+          // has one text, so its version is ignored; an older file version says it is not current.
+          if (isRoderGuidePath(params.path)) return roderGuideFile(params.path);
+          const file = await files.read(c.id, params.path, params.version);
+          if (params.version === undefined) return file;
+          const current = (await files.read(c.id, params.path)).version;
+          if (file.version === current) return file;
+          return {
+            ...file,
+            currentVersion: current,
+            note: `This is version ${file.version}, not the current one. Omit version to read version ${current}.`,
+          };
         }
         if (name === "roder_memory_read") {
           const notes = await files.read(c.id, RODER_NOTES_FILE);
