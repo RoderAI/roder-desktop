@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test } from "vitest";
 import { IssuesService } from "../electron/issues/service";
 import { activityText, IssueConversation, threadLabel } from "../src/components/roder-issue-conversation";
+import { RoderAgentThreads } from "../src/components/roder-agent-threads";
 import { RoderAgentView } from "../src/components/roder-agent-view";
 import {
   answerIssue,
@@ -294,4 +295,29 @@ test("a delegate's activity line names the worker thread by its title, not its I
   expect(activityText(delegated, [])).toBe("Owner: Thread eb1b1e8c · Status changed to In progress");
   expect(threadLabel([], workerId)).toBe("Thread eb1b1e8c");
   expect(renderToStaticMarkup(createElement(IssueConversation, { issue, threads: [] }))).not.toContain(workerId);
+});
+
+test("the Threads tab doesn't repeat the issue title when the thread is titled after its issue", () => {
+  const issue = { ...needsYouIssue, status: "in_progress" as const, title: "Add CONTRIBUTING.md" };
+  const render = (title: string) =>
+    renderToStaticMarkup(
+      createElement(RoderAgentThreads, {
+        roder: {
+          workers: [worker("worker-1", { issueId: issue.id, branch: "roder/issue-12-abcdef12" })],
+          outbox: [],
+          maxConcurrentWorkers: 2,
+          maxFollowups: 3,
+        },
+        issues: [issue],
+        threads: [{ id: "worker-1", name: title, preview: title }],
+        onOpenThread: () => {},
+      }),
+    );
+  const titled = render("#12 Add CONTRIBUTING.md");
+  expect(titled.match(/Add CONTRIBUTING\.md/g)).toHaveLength(1);
+  expect(titled).toContain("#12 · In progress · ");
+  expect(titled).toContain("roder/issue-12-abcdef12");
+
+  // A thread with a title of its own still says which issue it works on.
+  expect(render("Tidy the README")).toContain("#12 Add CONTRIBUTING.md · ");
 });
