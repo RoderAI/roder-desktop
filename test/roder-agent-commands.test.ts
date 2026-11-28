@@ -244,6 +244,57 @@ test("a person's edit that lands while a stale command runs conflicts instead of
   expect((await board()).revision).toBe(seen + 1);
 });
 
+test("closing an already closed issue says so and adds no revision or activity", async () => {
+  const { roders, roder, thread, command, board, read } = await setup();
+  const { id } = (await command(todo("Cut the release"))).issue!;
+  const closed = await command({ type: "closeIssue", issueId: id, outcome: "dropped", note: "Not needed" });
+  expect(closed).toMatchObject({ revision: 2, summary: "Closed issue #1 as dropped (cancelled)" });
+  const before = await read(id);
+
+  // Neither the same outcome nor the other one (with no pull request) changes anything.
+  for (const outcome of ["dropped", "merged"]) {
+    const input = {
+      commandId: `again-${outcome}`,
+      roderId: roder.id,
+      expectedRevision: closed.revision,
+      action: { type: "closeIssue", issueId: id, outcome, note: "Again" },
+    };
+    const again = (await roders.handleTool("roder_command", input, thread)) as Result;
+    expect(again).toMatchObject({
+      revision: closed.revision,
+      action: "closeIssue",
+      summary: "#1 was already closed (cancelled); nothing changed",
+      issue: { status: "cancelled" },
+    });
+    expect(await roders.handleTool("roder_command", input, thread)).toEqual(again);
+  }
+  expect((await board()).revision).toBe(closed.revision);
+  expect(await read(id)).toEqual(before);
+});
+
+test("a close that loses to a person's close reports the issue as already closed", async () => {
+  let personCloses: string | null = null;
+  const { command, board, read } = await setup(undefined, (issues) => ({
+    // The person's close reaches the issue service after the revision check, just before the Roder's.
+    request: (async (method: string, params?: unknown, actor?: IssueActor, guard?: IssuesGuard) => {
+      const id = method === "desktop/issues/close" ? personCloses : null;
+      if (id) personCloses = null;
+      if (id) await issues.request(method, { id, outcome: "dropped", note: "Mine" }, { type: "user" });
+      return issues.request(method, params, actor, guard);
+    }) as IssuesService["request"],
+  }));
+  const { id } = (await command(todo("Race"))).issue!;
+  const seen = (await board()).revision;
+  personCloses = id;
+  // The one new revision is the person's change, not the command's.
+  await expect(command({ type: "closeIssue", issueId: id, outcome: "dropped", note: "Too" })).resolves.toMatchObject({
+    revision: seen + 1,
+    summary: "#1 was already closed (cancelled); nothing changed",
+  });
+  expect((await board()).revision).toBe(seen + 1);
+  expect((await read(id)).activity.map((entry) => entry.kind)).toEqual(["created", "closed"]);
+});
+
 test("a stale revision conflicts on a file only when that file changed", async () => {
   const { roders, roder, command, board } = await setup();
   const seen = (await board()).revision;

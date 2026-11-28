@@ -46,7 +46,8 @@ type Ledger = {
   targets: Record<string, { revision: number; fingerprint: string }>;
   receipts: Receipt[];
 };
-type Outcome = Record<string, unknown> & { summary: string };
+/** `unchanged` marks a command that found nothing to do, so it takes no revision of its own. */
+type Outcome = Record<string, unknown> & { summary: string; unchanged?: boolean };
 type ObjectValue = Record<string, unknown>;
 
 export type RoderCommandOptions = {
@@ -330,14 +331,25 @@ export function createRoderCommands(options: RoderCommandOptions) {
         (issue) => `Asked the user about issue #${issue.number}; it needs them now`,
         guard,
       ),
-    closeIssue: (_roder, action, actor, guard) =>
-      issueAction(
+    closeIssue: async (_roder, action, actor, guard) => {
+      let alreadyClosed = false;
+      const outcome = await issueAction(
         "desktop/issues/close",
         { id: action.issueId, outcome: action.outcome, note: action.note },
         actor,
-        (issue) => `Closed issue #${issue.number} as ${String(action.outcome)} (${issue.status})`,
-        guard,
-      ),
+        (issue) =>
+          alreadyClosed
+            ? `#${issue.number} was already closed (${issue.status}); nothing changed`
+            : `Closed issue #${issue.number} as ${String(action.outcome)} (${issue.status})`,
+        // Read in the issue service's queue: the state this close acts on.
+        (list) => {
+          guard?.(list);
+          const status = list.find((issue) => issue.id === action.issueId)?.status;
+          alreadyClosed = status === "done" || status === "cancelled";
+        },
+      );
+      return { ...outcome, unchanged: alreadyClosed };
+    },
     writeFile: (roder, action) =>
       fileAction(
         roder,
@@ -589,9 +601,10 @@ export function createRoderCommands(options: RoderCommandOptions) {
         await save(roder, ledger);
         throw error;
       }
-      ledger.revision++;
-      await observe(roder, ledger, ledger.revision);
-      const { summary, ...changed } = outcome;
+      const { summary, unchanged, ...changed } = outcome;
+      // A change from outside an unchanged command still gets a revision, as on the next read.
+      if (unchanged) await observe(roder, ledger);
+      else await observe(roder, ledger, ++ledger.revision);
       const result = { revision: ledger.revision, action: resolved.type, summary, ...changed };
       pending.state = "applied";
       pending.result = result;
