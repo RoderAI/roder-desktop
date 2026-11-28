@@ -15,7 +15,6 @@ import { useMountEffect } from "@/hooks/use-mount-effect";
 import type { TranscriptHistoryIndex } from "@/components/indexed-transcript";
 import { sparseHistorySegments } from "@/lib/sparse-transcript-history";
 import { messagesFromThread } from "@/lib/roder-thread";
-import { FileDiff } from "lucide-react";
 import { TranscriptNavigation } from "@/components/transcript-navigation";
 import {
   activeTranscriptNavigationId,
@@ -23,7 +22,6 @@ import {
   transcriptNavigationTarget,
 } from "@/lib/transcript-navigation";
 import type { ConversationMessage, SkillDescriptor, SubagentLifecycleEvent } from "@/types/roder";
-import { reviewTurnChangeLabel, type ReviewTurnChangeSummary } from "@/lib/review-changes";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DotMatrixSpinner } from "@/components/ui/dot-matrix-spinner";
@@ -82,9 +80,7 @@ export type TranscriptProps = {
   showWorkingIndicator?: boolean;
   workingStatus?: string;
   subagentLifecycleEvents?: readonly SubagentLifecycleEvent[];
-  turnChangeSummaries?: Record<string, ReviewTurnChangeSummary>;
   onCanScrollToBottomChange?: (canScrollToBottom: boolean) => void;
-  onReviewTurnChanges?: (turnId: string) => void;
   historyCursor?: string | null;
   historyLoading?: boolean;
   hasOlderHistory?: boolean;
@@ -100,7 +96,6 @@ export type TranscriptProps = {
 const emptySubagentLifecycleEvents: SubagentLifecycleEvent[] = [];
 
 const defaultTranscriptScrollStateKey = "default";
-const emptyTurnChangeSummaries: Record<string, ReviewTurnChangeSummary> = {};
 const transcriptScrollStateByKey = new Map<string, TranscriptScrollRestorationState>();
 
 function indexedTranscriptLayout(history?: TranscriptHistoryIndex): { rows: TranscriptRow[]; overscan: number } {
@@ -120,9 +115,7 @@ export function Transcript({
   showWorkingIndicator = false,
   workingStatus,
   subagentLifecycleEvents = emptySubagentLifecycleEvents,
-  turnChangeSummaries = emptyTurnChangeSummaries,
   onCanScrollToBottomChange,
-  onReviewTurnChanges,
   historyCursor = null,
   historyLoading = false,
   hasOlderHistory = false,
@@ -184,20 +177,11 @@ export function Transcript({
         messages,
         showWorkingIndicator,
         subagentLifecycleEvents,
-        turnChangeSummaries: onReviewTurnChanges ? turnChangeSummaries : {},
       }),
     ]);
     previousTranscriptRowsRef.current = rows;
     return rows;
-  }, [
-    activeTurnId,
-    messages,
-    onReviewTurnChanges,
-    showWorkingIndicator,
-    subagentLifecycleEvents,
-    turnChangeSummaries,
-    indexedRows,
-  ]);
+  }, [activeTurnId, messages, showWorkingIndicator, subagentLifecycleEvents, indexedRows]);
   const transcriptRowKeys = useMemo(() => transcriptRows.map((row) => row.key), [transcriptRows]);
   const rowKeyVersion = useMemo(() => transcriptRowKeys.join("\u0000"), [transcriptRowKeys]);
   const transcriptVersion = useMemo(() => [messageVersion, rowKeyVersion].join("\n"), [messageVersion, rowKeyVersion]);
@@ -787,7 +771,6 @@ export function Transcript({
                     skills={skills}
                     viewportRef={viewportRef}
                     virtualSize={virtualItem.size}
-                    onReviewTurnChanges={onReviewTurnChanges}
                     onReloadHistory={onRetryHistory}
                     disclosureOpenByKey={disclosureOpenByKey}
                     onDisclosureOpenChange={setDisclosureOpen}
@@ -855,7 +838,6 @@ function TranscriptVirtualContent({
   skills,
   viewportRef,
   virtualSize,
-  onReviewTurnChanges,
   onReloadHistory,
   disclosureOpenByKey,
   onDisclosureOpenChange,
@@ -866,7 +848,6 @@ function TranscriptVirtualContent({
   skills: SkillDescriptor[];
   viewportRef: React.RefObject<HTMLDivElement | null>;
   virtualSize: number;
-  onReviewTurnChanges?: (turnId: string) => void;
   onReloadHistory?: () => Promise<void>;
   disclosureOpenByKey: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
@@ -880,7 +861,6 @@ function TranscriptVirtualContent({
         skills={skills}
         viewportRef={viewportRef}
         placeholderItemSize={virtualSize / (row.end - row.start)}
-        onReviewTurnChanges={onReviewTurnChanges}
         onReloadHistory={onReloadHistory}
       />
     );
@@ -890,7 +870,6 @@ function TranscriptVirtualContent({
       skills={skills}
       disclosureOpenByKey={disclosureOpenByKey}
       onDisclosureOpenChange={onDisclosureOpenChange}
-      onReviewTurnChanges={onReviewTurnChanges}
     />
   );
 }
@@ -901,7 +880,6 @@ function TranscriptHistoryBlock({
   skills,
   viewportRef,
   placeholderItemSize,
-  onReviewTurnChanges,
   onReloadHistory,
 }: {
   row: Extract<TranscriptRow, { kind: "history" }>;
@@ -909,7 +887,6 @@ function TranscriptHistoryBlock({
   skills: SkillDescriptor[];
   viewportRef: React.RefObject<HTMLDivElement | null>;
   placeholderItemSize: number;
-  onReviewTurnChanges?: (turnId: string) => void;
   onReloadHistory?: () => Promise<void>;
 }): React.JSX.Element {
   const snapshot = useSyncExternalStore(history.cache.subscribe, history.cache.getSnapshot, history.cache.getSnapshot);
@@ -929,7 +906,6 @@ function TranscriptHistoryBlock({
             skills={skills}
             disclosures={disclosures}
             onDisclosureOpenChange={onDisclosureOpenChange}
-            onReviewTurnChanges={onReviewTurnChanges}
           />
         ) : (
           <TranscriptHistoryGap
@@ -953,13 +929,11 @@ function HistoryPageRows({
   skills,
   disclosures,
   onDisclosureOpenChange,
-  onReviewTurnChanges,
 }: {
   thread: import("@/types/roder").RoderThread;
   skills: SkillDescriptor[];
   disclosures: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
-  onReviewTurnChanges?: (turnId: string) => void;
 }): React.JSX.Element {
   const rows = useMemo(() => buildTranscriptRows({ messages: messagesFromThread(thread) }), [thread]);
   return (
@@ -971,7 +945,6 @@ function HistoryPageRows({
             skills={skills}
             disclosureOpenByKey={disclosures}
             onDisclosureOpenChange={onDisclosureOpenChange}
-            onReviewTurnChanges={onReviewTurnChanges}
           />
         </div>
       ))}
@@ -1046,24 +1019,15 @@ function TranscriptHistoryGap({
 const TranscriptRowView = memo(function TranscriptRowView({
   disclosureOpenByKey,
   onDisclosureOpenChange,
-  onReviewTurnChanges,
   row,
   skills,
 }: {
   disclosureOpenByKey: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
-  onReviewTurnChanges?: (turnId: string) => void;
   row: TranscriptRow;
   skills: SkillDescriptor[];
 }): React.JSX.Element | null {
   if (row.kind === "history") return null;
-  if (row.kind === "turnReviewChanges") {
-    if (!onReviewTurnChanges) {
-      return null;
-    }
-    return <TurnChangesCard summary={row.summary} onReview={() => onReviewTurnChanges(row.turnId)} />;
-  }
-
   if (row.kind === "working") {
     return <ThreadWorkingIndicator />;
   }
@@ -1169,9 +1133,6 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
 
 function transcriptRowSpacing(row: TranscriptRow): string {
   if (row.kind === "history") return "";
-  if (row.kind === "turnReviewChanges") {
-    return "py-3";
-  }
   if (row.kind === "working" || row.kind === "subagentLifecycle") {
     return "py-1.5";
   }
@@ -1192,9 +1153,6 @@ export function estimateTranscriptRowSize(row: TranscriptRow | undefined): numbe
     return 72;
   }
   if (row.kind === "history") return row.estimatedSize;
-  if (row.kind === "turnReviewChanges") {
-    return 88;
-  }
   if (row.kind === "working" || row.kind === "subagentLifecycle") {
     return 36;
   }
@@ -1209,53 +1167,6 @@ export function estimateTranscriptRowSize(row: TranscriptRow | undefined): numbe
     return 72;
   }
   return 120;
-}
-
-function TurnChangesCard({
-  summary,
-  onReview,
-}: {
-  summary: ReviewTurnChangeSummary;
-  onReview: () => void;
-}): React.JSX.Element {
-  const hasLineDelta = summary.additions > 0 || summary.deletions > 0;
-
-  return (
-    <section
-      aria-label={reviewTurnChangeLabel(summary)}
-      className="rounded-xl bg-card text-card-foreground ring-1 ring-border"
-    >
-      <div className="flex items-center gap-3 p-4">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted/45 text-muted-foreground">
-          <FileDiff className="size-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-medium">{reviewTurnChangeLabel(summary)}</div>
-          {hasLineDelta && <LineDelta additions={summary.additions} deletions={summary.deletions} />}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-10 rounded-lg bg-background px-4 text-foreground ring-1 ring-border hover:bg-accent hover:text-accent-foreground"
-          onClick={onReview}
-        >
-          Review changes
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-function LineDelta({ additions, deletions }: { additions: number; deletions: number }): React.JSX.Element {
-  return (
-    <div
-      className="flex shrink-0 items-center gap-1.5 font-medium tabular-nums"
-      aria-label={`${additions} additions, ${deletions} deletions`}
-    >
-      <span className="text-emerald-600">+{additions}</span>
-      <span className="text-destructive">-{deletions}</span>
-    </div>
-  );
 }
 
 function ThreadWorkingIndicator({ caption }: { caption?: string }): React.JSX.Element {

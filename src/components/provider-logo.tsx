@@ -21,6 +21,14 @@ const providerLogos: Record<string, ProviderLogoDefinition> = {
       },
     ],
   },
+  antigravity: {
+    title: "Antigravity",
+    paths: [
+      {
+        d: "M20.94 21.67C22.17 22.59 24.01 21.98 22.32 20.29C17.25 15.38 18.33 1.87 12.03 1.87C5.74 1.87 6.81 15.38 1.75 20.29C-0.1 22.13 1.9 22.59 3.13 21.67C7.89 18.45 7.58 12.77 12.03 12.77C16.49 12.77 16.18 18.45 20.94 21.67Z",
+      },
+    ],
+  },
   cohere: {
     title: "Cohere",
     paths: [
@@ -155,11 +163,23 @@ const providerImages: ReadonlyArray<{ token: string; src: string }> = [{ token: 
 
 /** Two-letter tiles for providers with no published mark, so every row keeps the same shape. */
 const monogramOverrides: Readonly<Record<string, string>> = {
-  antigravity: "AG",
   fireworks: "FW",
   poolside: "PS",
   synthetic: "SY",
 };
+
+export function modelLogoProvider(model: {
+  id?: string;
+  name?: string;
+  displayName?: string;
+  modelProvider: string;
+}): string {
+  const haystack = `${model.id ?? ""} ${model.name ?? ""} ${model.displayName ?? ""}`;
+  if (/(?:^|[^a-z])gemini/i.test(haystack)) {
+    return "gemini";
+  }
+  return model.modelProvider;
+}
 
 export function ProviderLogo({ provider }: { provider: string }): React.JSX.Element {
   const logo = providerLogoFor(provider);
@@ -205,14 +225,14 @@ function monogramFor(provider: string): string {
 
 function providerLogoFor(provider: string): ProviderLogoDefinition | undefined {
   const normalizedProvider = provider.toLowerCase().replace(/[^a-z0-9]/g, "");
-  for (const { token, logoKey } of providerLogoAliasMatchers) {
-    if (containsProviderToken(normalizedProvider, token)) {
-      return providerLogos[logoKey];
-    }
-  }
   for (const { token, logo } of providerLogoMatchers) {
     if (containsProviderToken(normalizedProvider, token)) {
       return logo;
+    }
+  }
+  for (const { token, logoKey } of providerLogoAliasMatchers) {
+    if (containsProviderToken(normalizedProvider, token)) {
+      return providerLogos[logoKey];
     }
   }
   return undefined;

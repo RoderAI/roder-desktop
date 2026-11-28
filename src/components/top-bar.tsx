@@ -1,6 +1,6 @@
 import { LayoutAlignLeftIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Check, ChevronDown, Cloud, Folder, MessageSquare } from "lucide-react";
+import { Check, ChevronDown, Cloud, FileDiff, Folder, MessageSquare } from "lucide-react";
 import type { ActiveRemoteWorkspace } from "@/lib/cloud-machines";
 import type { RoderStatus, RoderThread, RoderThreadGoal } from "@/types/roder";
 import { Button } from "@/components/ui/button";
@@ -31,9 +31,39 @@ type WorkspacePanelToggleButtonProps = {
   onToggle: () => void;
 };
 
+type ReviewChangesActionProps = {
+  label: string;
+  additions: number;
+  deletions: number;
+  onReview: () => void;
+};
+
+function ReviewChangesAction({ label, additions, deletions, onReview }: ReviewChangesActionProps): React.JSX.Element {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="no-drag h-7 shrink-0 px-2 text-sm"
+      onClick={onReview}
+      aria-label={`Review changes: ${label}`}
+      title={`Review changes: ${label}`}
+    >
+      <FileDiff aria-hidden="true" />
+      <span>Review</span>
+      {(additions > 0 || deletions > 0) && (
+        <span className="flex gap-1 tabular-nums" aria-label={`${additions} additions, ${deletions} deletions`}>
+          <span className="text-emerald-600">+{additions}</span>
+          <span className="text-destructive">-{deletions}</span>
+        </span>
+      )}
+    </Button>
+  );
+}
+
 type TopBarProps = {
   thread?: RoderThread;
   goal?: RoderThreadGoal | null;
+  reviewChanges?: ReviewChangesActionProps;
   threads: RoderThread[];
   folders: FolderOption[];
   activeFolderPath: string;
@@ -58,6 +88,7 @@ type TopBarProps = {
 export function TopBar({
   thread,
   goal,
+  reviewChanges,
   threads,
   folders,
   activeFolderPath,
@@ -145,6 +176,7 @@ export function TopBar({
               onOpenBrowserPreview={onOpenBrowserPreview}
             />
           )}
+          {reviewChanges && <ReviewChangesAction {...reviewChanges} />}
           {thread && status.state === "ready" && <ThreadCostPopover key={thread.id} threadId={thread.id} />}
           {(status.state === "error" || status.state === "stopped") && (
             <Button variant="outline" size="sm" onClick={onRestart}>
@@ -233,6 +265,7 @@ export function TopBar({
             onOpenBrowserPreview={onOpenBrowserPreview}
           />
         )}
+        {reviewChanges && <ReviewChangesAction {...reviewChanges} />}
         {thread && status.state === "ready" && <ThreadCostPopover key={thread.id} threadId={thread.id} />}
         {(status.state === "error" || status.state === "stopped") && (
           <Button variant="outline" size="sm" onClick={onRestart}>

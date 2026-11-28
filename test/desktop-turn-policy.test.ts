@@ -50,3 +50,25 @@ test("applies a host-chosen mode, such as a Roder worker's permission mode, inst
     reason: "desktop turn permissions",
   });
 });
+
+test("verifies the default mode only for a manual Roder chat when Full access is unavailable", async () => {
+  const request = vi.fn<(method: string, params: unknown) => Promise<unknown>>().mockResolvedValue({ mode: "default" });
+  const input = { threadId: "agent-thread", policyMode: "bypass", prompt: "Continue" };
+
+  await expect(
+    applyDesktopTurnPolicy(request, input, undefined, { allowDefaultApprovals: true }),
+  ).resolves.toEqual({ threadId: input.threadId, prompt: input.prompt });
+  expect(request.mock.calls.map(([, params]) => params)).toEqual([
+    { threadId: input.threadId, mode: "bypass", reason: "desktop turn permissions" },
+    { threadId: input.threadId, mode: "default", reason: "desktop turn permissions" },
+  ]);
+});
+
+test("blocks manual Roder chat if the fallback mode cannot be verified", async () => {
+  const request = vi.fn<(method: string, params: unknown) => Promise<unknown>>()
+    .mockResolvedValueOnce({ mode: "default" })
+    .mockResolvedValueOnce({});
+  await expect(
+    applyDesktopTurnPolicy(request, { threadId: "agent-thread" }, undefined, { allowDefaultApprovals: true }),
+  ).rejects.toThrow("requested default, engine applied an unknown mode");
+});

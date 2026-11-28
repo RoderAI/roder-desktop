@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ComputersRouteImport } from './routes/computers'
 import { Route as IssuesRouteImport } from './routes/issues'
 import { Route as NewRouteImport } from './routes/new'
 import { Route as PluginsRouteImport } from './routes/plugins'
@@ -24,6 +25,11 @@ import { Route as ThreadsThreadIdRouteImport } from './routes/threads.$threadId'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ComputersRoute = ComputersRouteImport.update({
+  id: '/computers',
+  path: '/computers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IssuesRoute = IssuesRouteImport.update({
@@ -79,6 +85,7 @@ const ThreadsThreadIdRoute = ThreadsThreadIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/computers': typeof ComputersRoute
   '/issues': typeof IssuesRoute
   '/new': typeof NewRoute
   '/plugins': typeof PluginsRouteWithChildren
@@ -92,6 +99,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/computers': typeof ComputersRoute
   '/issues': typeof IssuesRoute
   '/new': typeof NewRoute
   '/plugins': typeof PluginsRouteWithChildren
@@ -106,6 +114,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/computers': typeof ComputersRoute
   '/issues': typeof IssuesRoute
   '/new': typeof NewRoute
   '/plugins': typeof PluginsRouteWithChildren
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/computers'
     | '/issues'
     | '/new'
     | '/plugins'
@@ -134,6 +144,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/computers'
     | '/issues'
     | '/new'
     | '/plugins'
@@ -147,6 +158,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/computers'
     | '/issues'
     | '/new'
     | '/plugins'
@@ -161,6 +173,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ComputersRoute: typeof ComputersRoute
   IssuesRoute: typeof IssuesRoute
   NewRoute: typeof NewRoute
   PluginsRoute: typeof PluginsRouteWithChildren
@@ -177,6 +190,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/computers': {
+      id: '/computers'
+      path: '/computers'
+      fullPath: '/computers'
+      preLoaderRoute: typeof ComputersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/issues': {
@@ -279,6 +299,7 @@ const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ComputersRoute: ComputersRoute,
   IssuesRoute: IssuesRoute,
   NewRoute: NewRoute,
   PluginsRoute: PluginsRouteWithChildren,

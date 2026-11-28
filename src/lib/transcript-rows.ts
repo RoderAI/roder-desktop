@@ -1,6 +1,5 @@
 import type { ConversationMessage, SubagentLifecycleEvent } from "@/types/roder";
 import { HISTORY_BLOCK_ITEMS, historyBlockRange } from "@/lib/sparse-transcript-history";
-import { reviewTurnChangeLabel, type ReviewTurnChangeSummary } from "@/lib/review-changes";
 import { groupToolMessagesForTranscript, type TranscriptMessageEntry } from "@/lib/tool-message-groups";
 import { subagentMessagesForMessage } from "@/lib/subagent-messages";
 
@@ -17,12 +16,6 @@ export type TranscriptRow =
       key: string;
       event: SubagentLifecycleEvent;
       kind: "subagentLifecycle";
-    }
-  | {
-      key: string;
-      summary: ReviewTurnChangeSummary;
-      kind: "turnReviewChanges";
-      turnId: string;
     }
   | {
       key: "thread-working-indicator";
@@ -57,7 +50,6 @@ export type TranscriptRowsOptions = {
   messages: ConversationMessage[];
   showWorkingIndicator?: boolean;
   subagentLifecycleEvents?: readonly SubagentLifecycleEvent[];
-  turnChangeSummaries?: Record<string, ReviewTurnChangeSummary>;
 };
 
 export type TranscriptRowsSearchTextOptions = {
@@ -69,10 +61,8 @@ export function buildTranscriptRows({
   messages,
   showWorkingIndicator = false,
   subagentLifecycleEvents = [],
-  turnChangeSummaries = {},
 }: TranscriptRowsOptions): TranscriptRow[] {
   const entries = groupToolMessagesForTranscript(messages, { activeTurnId });
-  const turnBoundaryIndexes = findTurnBoundaryIndexes(entries);
   const lifecycleByAfterMessageId = groupLifecycleEventsByAnchor(subagentLifecycleEvents);
   const rows: TranscriptRow[] = [];
 
@@ -101,16 +91,6 @@ export function buildTranscriptRows({
       for (const event of lifecycleByAfterMessageId.get(messageId) ?? []) {
         rows.push(subagentLifecycleRow(event));
       }
-    }
-
-    const turnChangeSummary = turnId ? turnChangeSummaries[turnId] : undefined;
-    if (turnId && turnChangeSummary && turnChangeSummary.files.length > 0 && turnBoundaryIndexes.has(index)) {
-      rows.push({
-        key: `turn-review-changes:${turnId}`,
-        kind: "turnReviewChanges",
-        summary: turnChangeSummary,
-        turnId,
-      });
     }
   });
 
@@ -286,9 +266,6 @@ function transcriptRowsEquivalent(left: TranscriptRow, right: TranscriptRow): bo
   if (left.kind === "subagentLifecycle" && right.kind === "subagentLifecycle") {
     return left.event === right.event;
   }
-  if (left.kind === "turnReviewChanges" && right.kind === "turnReviewChanges") {
-    return left.turnId === right.turnId && left.summary === right.summary;
-  }
   if (left.kind !== "entry" || right.kind !== "entry") {
     return false;
   }
@@ -364,24 +341,6 @@ export function transcriptEntryTurnId(entry: TranscriptMessageEntry): string | u
   return entry.messages.find((message) => message.turnId)?.turnId;
 }
 
-function findTurnBoundaryIndexes(entries: TranscriptMessageEntry[]): Set<number> {
-  const boundaries = new Set<number>();
-  let nextTurnId: string | undefined;
-
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const turnId = transcriptEntryTurnId(entries[index]);
-    if (!turnId) {
-      continue;
-    }
-    if (!nextTurnId || nextTurnId !== turnId) {
-      boundaries.add(index);
-    }
-    nextTurnId = turnId;
-  }
-
-  return boundaries;
-}
-
 function transcriptEntryMessages(entry: TranscriptMessageEntry | undefined): ConversationMessage[] {
   if (!entry) {
     return [];
@@ -397,9 +356,6 @@ function transcriptEntryMessages(entry: TranscriptMessageEntry | undefined): Con
 
 function transcriptRowSearchText(row: TranscriptRow): string {
   if (row.kind === "history") return "";
-  if (row.kind === "turnReviewChanges") {
-    return [reviewTurnChangeLabel(row.summary), reviewChangeDeltaText(row.summary)].filter(Boolean).join("\n");
-  }
   if (row.kind === "subagentLifecycle") {
     return `${row.event.title} — ${row.event.verb}`;
   }
@@ -407,13 +363,6 @@ function transcriptRowSearchText(row: TranscriptRow): string {
     return "Agent is working";
   }
   return transcriptEntrySearchText(row.entry);
-}
-
-function reviewChangeDeltaText(summary: ReviewTurnChangeSummary): string | undefined {
-  if (summary.additions === 0 && summary.deletions === 0) {
-    return undefined;
-  }
-  return `+${summary.additions} -${summary.deletions}`;
 }
 
 function transcriptEntrySearchText(entry: TranscriptMessageEntry): string {

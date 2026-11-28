@@ -33,12 +33,31 @@ test("content top bar keeps the sidebar toggle in the same position when toggled
   expect(closedHtml).toContain("fixed left-20 top-[11px]");
 });
 
+test.each(["content", "window"] as const)(
+  "the %s top bar shows a compact review action only when there are edits",
+  (placement) => {
+    const options = { extensionSidebarVisible: false, placement };
+    expect(renderTopBar(options)).not.toContain("Review changes");
+    const html = renderTopBar({
+      ...options,
+      reviewChanges: { label: "Edited 2 files", additions: 7, deletions: 3, onReview: () => {} },
+    });
+    expect(html).toContain('aria-label="Review changes: Edited 2 files"');
+    expect(html).toContain("+7");
+    expect(html).toContain("-3");
+  },
+);
+
 function renderTopBar({
   extensionSidebarVisible,
+  placement = "content",
+  reviewChanges,
   sidebarOpen = false,
   workspacePanelToggleVisible = true,
 }: {
   extensionSidebarVisible: boolean;
+  placement?: React.ComponentProps<typeof TopBar>["placement"];
+  reviewChanges?: React.ComponentProps<typeof TopBar>["reviewChanges"];
   sidebarOpen?: boolean;
   workspacePanelToggleVisible?: boolean;
 }): string {
@@ -52,7 +71,8 @@ function renderTopBar({
       workspacePanelToggleVisible,
       extensionSidebarVisible,
       sidebarOpen,
-      placement: "content",
+      placement,
+      reviewChanges,
       onNewProject: () => {},
       onNewThread: () => {},
       onOpenSettings: () => {},

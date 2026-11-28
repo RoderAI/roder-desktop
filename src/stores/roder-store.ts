@@ -27,6 +27,11 @@ import {
 } from "@/lib/subagent-traces";
 import { reducePendingWaitRequests, setWaitRequestResolving } from "@/lib/roder-wait-requests";
 import {
+  clearThreadUnreadFinished,
+  markThreadUnreadFinished,
+  type UnreadFinishedThreads,
+} from "@/lib/sidebar-thread-indicators";
+import {
   compactHiddenModelIds,
   configuredModelsFor,
   displayModelName,
@@ -148,6 +153,9 @@ type RoderStore = {
   workspaceRecents: WorkspaceFolder[];
   pendingWaitRequestsByThread: PendingWaitRequestsByThread;
   pendingMcpAuthRequests: McpAuthWaitRequest[];
+  unreadFinishedThreads: UnreadFinishedThreads;
+  viewingThreadId: string | null;
+  setViewingThreadId: (threadId: string) => void;
   appearance: SystemAppearance;
   busy: boolean;
   hydrated: boolean;
@@ -645,6 +653,18 @@ export const useRoderStore = create<RoderStore>()(
       workspaceRecents: [],
       pendingWaitRequestsByThread: {},
       pendingMcpAuthRequests: [],
+      unreadFinishedThreads: {},
+      viewingThreadId: null,
+      setViewingThreadId: (threadId) =>
+        set((state) => {
+          const unreadFinishedThreads = threadId
+            ? clearThreadUnreadFinished(state.unreadFinishedThreads, threadId)
+            : state.unreadFinishedThreads;
+          if (state.viewingThreadId === threadId && unreadFinishedThreads === state.unreadFinishedThreads) {
+            return {};
+          }
+          return { viewingThreadId: threadId, unreadFinishedThreads };
+        }),
       appearance: "light",
       busy: false,
       hydrated: false,
@@ -860,6 +880,11 @@ export const useRoderStore = create<RoderStore>()(
           threadId === current.activeThreadId &&
           current.threadHistoryByThread[threadId]?.loaded
         ) {
+          if (current.unreadFinishedThreads[threadId]) {
+            set((state) => ({
+              unreadFinishedThreads: clearThreadUnreadFinished(state.unreadFinishedThreads, threadId),
+            }));
+          }
           await syncThreadGoal(threadId, set);
           return;
         }
@@ -868,6 +893,11 @@ export const useRoderStore = create<RoderStore>()(
           threadId === current.activeThreadId &&
           current.threadHistoryByThread[threadId]?.loading
         ) {
+          if (current.unreadFinishedThreads[threadId]) {
+            set((state) => ({
+              unreadFinishedThreads: clearThreadUnreadFinished(state.unreadFinishedThreads, threadId),
+            }));
+          }
           return;
         }
         const selectedThread = threadForState(current, threadId);
@@ -888,6 +918,7 @@ export const useRoderStore = create<RoderStore>()(
             activeThreadId: threadId,
             activeBackend: threadBackendFor(selectedThread),
             busy: isThreadRunning(selectedThread),
+            unreadFinishedThreads: clearThreadUnreadFinished(state.unreadFinishedThreads, threadId),
             ...threadComposerControls(state, threadId, selectedThread),
             ...selectedWorkspacePatch,
             threadDetails: details,
@@ -1079,6 +1110,7 @@ export const useRoderStore = create<RoderStore>()(
               hunkRevisionByThread,
               subagentTracesByThread,
               subagentLifecycleByThread,
+              unreadFinishedThreads: clearThreadUnreadFinished(state.unreadFinishedThreads, threadId),
               activeThreadId: nextActiveThreadId,
               backStack: state.backStack.filter((entry) => entry.threadId !== threadId),
               forwardStack: state.forwardStack.filter((entry) => entry.threadId !== threadId),
@@ -3075,6 +3107,7 @@ function reduceNotification(state: RoderStore, notification: RoderNotification):
       threadDetails: nextThread
         ? { ...state.threadDetails, [threadId]: { ...nextThread, status } }
         : state.threadDetails,
+      unreadFinishedThreads: clearThreadUnreadFinished(state.unreadFinishedThreads, threadId),
       busy: threadId === state.activeThreadId ? true : state.busy,
     };
   }
@@ -3215,12 +3248,18 @@ function reduceNotification(state: RoderStore, notification: RoderNotification):
       };
     }
     const status: RoderThread["status"] = { type: "idle", activeTurnId: null, activeFlags: [] };
+    const viewedThreadId = state.viewingThreadId !== null ? state.viewingThreadId : state.activeThreadId;
+    const unreadFinishedThreads =
+      threadId && threadId !== viewedThreadId
+        ? markThreadUnreadFinished(state.unreadFinishedThreads, threadId)
+        : state.unreadFinishedThreads;
     return {
       ...waitPatch,
       threadDetails: nextThread
         ? { ...state.threadDetails, [threadId]: { ...nextThread, status } }
         : state.threadDetails,
       threads: markThreadStatus(state.threads, threadId, status),
+      unreadFinishedThreads,
       busy: threadId === state.activeThreadId ? false : state.busy,
     };
   }
@@ -3233,10 +3272,21 @@ function reduceNotification(state: RoderStore, notification: RoderNotification):
     if (state.steeringThreadIds[threadId] && status.type !== "running") {
       return waitPatch;
     }
+    const wasRunning =
+      isThreadRunning(state.threadDetails[threadId]) ||
+      isThreadRunning(state.threads.find((thread) => thread.id === threadId));
+    const viewedThreadId = state.viewingThreadId !== null ? state.viewingThreadId : state.activeThreadId;
+    const unreadFinishedThreads =
+      status.type === "running"
+        ? clearThreadUnreadFinished(state.unreadFinishedThreads, threadId)
+        : wasRunning && threadId && threadId !== viewedThreadId
+          ? markThreadUnreadFinished(state.unreadFinishedThreads, threadId)
+          : state.unreadFinishedThreads;
     return {
       ...waitPatch,
       threads: markThreadStatus(state.threads, threadId, status),
       threadDetails: markThreadDetailStatus(state.threadDetails, threadId, status),
+      unreadFinishedThreads,
       busy: threadId === state.activeThreadId ? status.type === "running" : state.busy,
     };
   }
