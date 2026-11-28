@@ -1,6 +1,5 @@
-// A Roder's events, modelled on the reference coordinator design's `zapper_events`
-// (crates/engine/src/zappers.rs `record_event`, `events`, `acknowledge`;
-// zappers/supervision.rs `event_id`, `bounded_report`).
+// A Roder's events, modelled on the reference coordinator design's events:
+// recorded once, read in full, and acknowledged when handled.
 //
 // An event's id is a hash of what produced it (the Roder, the thread, the
 // kind and the turn or request), so a notification that repeats, or a turn
@@ -13,7 +12,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { roderEventKinds, type RoderEvent } from "../../src/types/roder-agents";
 
-/** The most of a worker's final message an event keeps (as in the reference design's `bounded_report`). */
+/** The most of a worker's final message an event keeps (as in the reference design). */
 export const RODER_REPORT_MAX_CHARS = 16_384;
 /** Events kept per Roder; the oldest acknowledged ones go first. */
 export const RODER_EVENT_LIMIT = 1000;

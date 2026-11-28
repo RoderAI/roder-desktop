@@ -59,7 +59,7 @@ export type RoderWorker = {
   /** Automatic messages since the user last spoke to it. */
   followups: number;
   /**
-   * Why it is held from automatic follow-ups (the reference design's `HoldSource`): the user
+   * Why it is held from automatic follow-ups (as in the reference design): the user
    * stopped it (only the user can restart it), the Roder stopped it, or the
    * thread failed or stopped by itself (the Roder may resume both).
    */
@@ -71,7 +71,7 @@ export const roderWorkerHolds = ["user", "roder", "thread"] as const;
 export type RoderWorkerHold = (typeof roderWorkerHolds)[number];
 
 /**
- * Something the Roder should know about, modelled on the reference design's `ZapperEvent`.
+ * Something the Roder should know about, modelled on the reference design's events.
  * Worker events come from a worker thread's turns; `userComment` from the user
  * commenting on an issue on the Roder's board. Ids are hashes of their inputs,
  * so the same turn or comment is recorded once.

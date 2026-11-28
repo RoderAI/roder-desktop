@@ -1,6 +1,5 @@
-// Supervising a Roder's worker threads, modelled on the reference coordinator design's supervisor
-// (crates/engine/src/zappers/supervision.rs `reconcile`, `abort_hold`;
-// zappers/issues.rs `report`).
+// Supervising a Roder's worker threads, modelled on the reference coordinator
+// design's supervisor: turn ends become events, holds and issue reports.
 //
 // A worker's turn ends with the engine's `turn/completed` notification
 // (roder-protocol `TurnCompletedNotification {threadId, turn}`), sent for
@@ -189,7 +188,7 @@ export function createRoderSupervision(options: Options) {
       if (status === "inProgress") return null;
       const kind: RoderEventKind =
         status === "failed" ? "failed" : status === "interrupted" ? "interrupted" : "settled";
-      // Who is waiting on whom (the reference design's `abort_hold`): a hold from a stop stays; otherwise the thread did it.
+      // Who is waiting on whom (as in the reference design): a hold from a stop stays; otherwise the thread did it.
       if (kind !== "settled") worker.hold ??= "thread";
       const text = finalAssistantText(turn);
       let summary: string;
@@ -253,7 +252,7 @@ export function createRoderSupervision(options: Options) {
       });
     },
 
-    /** The thread runs again: its hold is released and its stop and failure reports are resolved (the reference design's `settle_hold`). */
+    /** The thread runs again: its hold is released and its stop and failure reports are resolved (as in the reference design). */
     async released(roder: RoderAgent, worker: RoderWorker): Promise<void> {
       const resolved = (await options.events.list(roder.id)).filter(
         (event) =>
