@@ -188,7 +188,11 @@ async function run() {
       "The report lands on the issue and the Roder wakes with an Activity update",
       async () => expectSupervision(roder, issue, worker),
     ],
-    ["8", "askUser, then Answer and hand back from the Roder page", async () => askAndAnswer(roder, issue)],
+    [
+      "8",
+      "askUser, then Answer and hand back from the Roder page; the answer reaches the worker once",
+      async () => askAndAnswer(roder, issue, worker),
+    ],
     ["9", "Fresh conversation keeps files, issues and workers", async () => freshConversation(roder)],
     [
       "9b",
@@ -587,13 +591,25 @@ async function expectSupervision(roder, issue, worker) {
 
 // --- Step 8 -----------------------------------------------------------------------------------
 
-async function askAndAnswer(roder, issue) {
+async function askAndAnswer(roder, issue, worker) {
   check(issue, "No issue to ask about");
+  check(worker, "No worker to answer");
   await waitFor("the Roder to be idle", async () => (await threadStatus(roder.threadId)) !== "running", {
     timeoutMs: turnTimeout,
     intervalMs: 3000,
   });
-  const before = issueStore().issues.find((entry) => entry.id === issue.id);
+  // The answer goes to the thread that held the issue when the Roder asked. The Roder may have taken
+  // the issue itself while handling step 7; the user gives it back to the worker, so the question is tied to it.
+  const registered = () =>
+    roderStore()
+      .roders.find((entry) => entry.id === roder.id)
+      .workers.find((entry) => entry.threadId === worker.threadId);
+  let before = issueStore().issues.find((entry) => entry.id === issue.id);
+  const reassigned = registered() && !(before.owner.type === "thread" && before.owner.threadId === worker.threadId);
+  if (reassigned) {
+    await desktop("desktop/issues/update", { id: issue.id, owner: { type: "thread", threadId: worker.threadId } });
+    before = issueStore().issues.find((entry) => entry.id === issue.id);
+  }
   await sendToThread(roder.threadId, askRequest(issue.number));
   const asked = await waitFor(
     "the issue to wait on the user",
@@ -603,10 +619,8 @@ async function askAndAnswer(roder, issue) {
     },
     { timeoutMs: turnTimeout, intervalMs: 2000 },
   );
-  check(
-    asked.activity.some((entry) => entry.kind === "question"),
-    "askUser recorded no question",
-  );
+  const question = asked.activity.findLast((entry) => entry.kind === "question");
+  check(question, "askUser recorded no question");
   await waitFor("the Roder to be idle", async () => (await threadStatus(roder.threadId)) !== "running", {
     timeoutMs: turnTimeout,
     intervalMs: 3000,
@@ -641,14 +655,61 @@ async function askAndAnswer(roder, issue) {
     "The answer is not on the issue",
   );
   const owner = back.owner.type === "thread" ? "its worker thread" : "the Roder";
-  // The answer hands the issue back to its newest linked thread, else the Roder. The owner before the
-  // question is no guide: the Roder may already have asked something during the step 7 Activity update.
-  const newest = asked.threadIds.at(-1);
+  // The answer hands the issue back to the thread that asked, else the newest linked thread, else the Roder.
+  const expected =
+    question.threadId && asked.threadIds.includes(question.threadId) ? question.threadId : asked.threadIds.at(-1);
   check(
-    back.owner.type === "roder" || (back.owner.type === "thread" && back.owner.threadId === newest),
-    `The issue went back to an unexpected owner ${JSON.stringify(back.owner)} (newest linked thread ${newest ?? "none"}, before the question ${JSON.stringify(before.owner)})`,
+    back.owner.type === "roder" || (back.owner.type === "thread" && back.owner.threadId === expected),
+    `The issue went back to an unexpected owner ${JSON.stringify(back.owner)} (expected ${expected ?? "the Roder"}, before the question ${JSON.stringify(before.owner)})`,
   );
-  return `needs_you with the user as owner, then ${back.status} owned by ${owner} after the answer`;
+  const summary = `needs_you with the user as owner, then ${back.status} owned by ${owner} after the answer${reassigned ? " (the issue was given back to the worker before asking)" : ""}`;
+
+  // Delivery: the answer comment carries its state, and the worker's thread gets the answer once.
+  check(
+    question.threadId === worker.threadId,
+    `The question is tied to ${question.threadId ?? "no thread"}, not the worker ${worker.threadId}`,
+  );
+  const answerEntry = () =>
+    issueStore()
+      .issues.find((entry) => entry.id === issue.id)
+      .activity.find((entry) => entry.actor.type === "user" && entry.text === answer);
+  check(
+    answerEntry().delivery?.threadId === worker.threadId,
+    `The answer has no delivery to the worker: ${JSON.stringify(answerEntry().delivery)}`,
+  );
+  const held = registered()?.hold ?? (registered() ? null : "released");
+  if (held) {
+    const delivery = await waitFor(
+      "the held answer",
+      () => answerEntry().delivery?.state === "held" && answerEntry().delivery,
+      { timeoutMs: 30_000 },
+    );
+    check(
+      issueStore().issues.find((entry) => entry.id === issue.id).owner.type === "roder",
+      "A held answer did not hand the issue to the Roder",
+    );
+    return `${summary}; the worker was ${held === "released" ? "released" : `held (${held})`}, so the answer was held: ${delivery.reason}`;
+  }
+  const userItems = async () =>
+    ((await history(worker.threadId)).turns ?? [])
+      .flatMap((turn) => turn.items ?? [])
+      .filter((item) => /user/i.test(item.type ?? item.kind ?? "") && JSON.stringify(item).includes(answer));
+  await waitFor("the answer in the worker's thread", async () => (await userItems()).length > 0, {
+    timeoutMs: minutes(2),
+    intervalMs: 2000,
+  });
+  await waitFor("the worker's answer turn to finish", () => answerEntry().delivery?.state === "answered", {
+    timeoutMs: turnTimeout,
+    intervalMs: 3000,
+  });
+  const delivered = (await userItems()).length;
+  check(delivered === 1, `The answer reached the worker ${delivered} times`);
+  const ledger = roderStore()
+    .roders.find((entry) => entry.id === roder.id)
+    .answers.filter((entry) => entry.id === answerEntry().id);
+  check(ledger.length === 1 && ledger[0].state === "answered", `Unexpected answer ledger ${JSON.stringify(ledger)}`);
+  await shot("08-answer-delivered", rodersPage);
+  return `${summary}; the answer reached worker ${worker.threadId} once and its turn finished (delivery answered)`;
 }
 
 // --- Step 9 -----------------------------------------------------------------------------------
