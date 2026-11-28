@@ -224,7 +224,7 @@ export class IssuesService {
    * Append a worker's report to every open or closed issue linked to its
    * thread, once per event: an issue that already has an entry with the
    * event's id is left alone, so a report repeated after a restart changes
-   * nothing (as in the reference design's `issues::report`). A report never closes an issue; with
+   * nothing (as in the reference design). A report never closes an issue; with
    * `block`, an issue that is still open and doesn't wait on the user becomes
    * blocked and goes to the Roder.
    */
