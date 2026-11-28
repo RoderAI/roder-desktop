@@ -1,5 +1,4 @@
-// What every worker thread reads first, adapted from Zuse's `worker_brief` and
-// `prepare_request` (crates/engine/src/zappers.rs). Each worker turn gets the
+// What every worker thread reads first. Each worker turn gets the
 // brief, the Roder's WORKERS.md and the issues linked to the thread through
 // `developerContext`, so the rules arrive with every turn, including turns the
 // user starts in the worker's own composer. The engine applies
@@ -9,7 +8,7 @@
 import type { Issue } from "../../src/types/issues";
 import type { RoderAgent, RoderWorker } from "../../src/types/roder-agents";
 
-/** What a worker sees of each linked issue (Zuse `linked_issue`). */
+/** What a worker sees of each linked issue. */
 export function linkedIssue(issue: Issue) {
   return {
     issueId: issue.id,
