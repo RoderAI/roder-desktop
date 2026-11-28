@@ -58,11 +58,44 @@ export type RoderWorker = {
   queuePosition: number | null;
   /** Automatic messages since the user last spoke to it. */
   followups: number;
-  /** Who stopped it: the user's stop needs the user before automatic messages resume. */
-  hold: "user" | "roder" | null;
+  /**
+   * Why it is held from automatic follow-ups (the reference design's `HoldSource`): the user
+   * stopped it (only the user can restart it), the Roder stopped it, or the
+   * thread failed or stopped by itself (the Roder may resume both).
+   */
+  hold: RoderWorkerHold | null;
   delegatedAt: number;
   lastError: string | null;
 };
+export const roderWorkerHolds = ["user", "roder", "thread"] as const;
+export type RoderWorkerHold = (typeof roderWorkerHolds)[number];
+
+/**
+ * Something the Roder should know about, modelled on the reference design's `ZapperEvent`.
+ * Worker events come from a worker thread's turns; `userComment` from the user
+ * commenting on an issue on the Roder's board. Ids are hashes of their inputs,
+ * so the same turn or comment is recorded once.
+ */
+export const roderEventKinds = ["settled", "failed", "interrupted", "needsInput", "userComment"] as const;
+export type RoderEventKind = (typeof roderEventKinds)[number];
+export type RoderEvent = {
+  id: string;
+  /** The worker thread it is about; null for a user comment. */
+  threadId: string | null;
+  kind: RoderEventKind;
+  /** The worker's final message (at most 16,384 characters), the error, or the comment. */
+  summary: string;
+  /** For a user comment: the issue it is on. */
+  issueId: string | null;
+  at: number;
+  /** The Roder handled it (roder_acknowledge). */
+  acknowledged: boolean;
+  /** It went out in an Activity update turn. */
+  notified: boolean;
+  /** Its report is in every linked issue's activity. */
+  reported: boolean;
+};
+
 export type RoderWorkerDelivery = {
   id: string;
   threadId: string;

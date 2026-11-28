@@ -3,9 +3,9 @@ import { issueStatuses, type Issue, type IssueActivity, type IssueProject, type 
 import type { RoderAgent, RoderWorker } from "@/types/roder-agents";
 
 /**
- * Seam for slice 7 (supervision events). The backend does not report these
- * yet; when a caller passes none, the UI shows only what the worker registry
- * knows. Shape follows the planned `RoderEvent` (plan section 1.7).
+ * A worker's supervision event (slice 7): the worker events among a Roder's
+ * `RoderEvent`s, loaded by `useRoderWorkerEvents`. When a caller passes none,
+ * the UI shows only what the worker registry knows.
  */
 export type RoderWorkerEventKind = "settled" | "failed" | "interrupted" | "needsInput";
 export type RoderWorkerEvent = {
@@ -136,7 +136,8 @@ export type TimelineItem =
 
 /** Runs of at least this many quiet entries fold into one line. */
 const FOLD = 3;
-const isDiscussion = (entry: IssueActivity) => entry.kind === "comment" || entry.kind === "question";
+const isDiscussion = (entry: IssueActivity) =>
+  entry.kind === "comment" || entry.kind === "question" || entry.kind === "report";
 /** A quiet entry that still needs to be seen, so it never folds. */
 const needsAttention = (entry: IssueActivity) =>
   entry.changes?.some((change) => change.field === "status" && /needs_you|blocked/.test(change.after ?? "")) ??

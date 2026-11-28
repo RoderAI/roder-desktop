@@ -14,8 +14,9 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { wrapRoderTurn } from "../../src/lib/roder-turn-message";
 import type { Issue } from "../../src/types/issues";
-import type { RoderAgent, RoderFile, RoderFileVersion } from "../../src/types/roder-agents";
+import type { RoderAgent, RoderEvent, RoderFile, RoderFileVersion } from "../../src/types/roder-agents";
 import { roderBrief } from "./brief";
+import { activityUpdateSection } from "./supervision";
 import {
   RODER_INSTRUCTIONS_FILE,
   RODER_NOTES_FILE,
@@ -148,15 +149,35 @@ function notesSection(notes: RoderFile): string {
     .replaceAll(">", "&gt;")}\n</notes>`;
 }
 
+/** What a turn says about events: the lines for "Since your last turn". */
+function eventLines(events: RoderTurnEvents, roderId: string): string[] {
+  const lines: string[] = [];
+  const delivered = events.delivered.length;
+  if (delivered)
+    lines.push(
+      `${count(delivered, "new event")} from your threads and the user, under Activity update: ${events.delivered.map((event) => `${event.id} (${event.kind})`).join(", ")}`,
+    );
+  if (events.unacknowledged > 0)
+    lines.push(
+      `${count(events.unacknowledged, "earlier event")} not acknowledged yet: roder_events {roderId: "${roderId}"}, then roder_acknowledge the ones you handled`,
+    );
+  return lines;
+}
+
+/** Events a turn carries: those it delivers, and how many earlier ones still wait for roder_acknowledge. */
+export type RoderTurnEvents = { delivered: RoderEvent[]; unacknowledged: number };
+
 /** Builds the turn for `message`. `previous` is what this thread was sent last, if anything. */
 export function composeRoderTurn(input: {
-  roder: Pick<RoderAgent, "id" | "name" | "threadId">;
+  roder: Pick<RoderAgent, "id" | "name" | "threadId" | "workers">;
   previous: RoderTurnLedger | null;
   state: RoderTurnState;
   files: { rules: RoderFile; instructions: RoderFile; notes: RoderFile };
   message: string;
   /** Who the message is from; a wake is not the user. */
   heading?: string;
+  /** Events this turn delivers as an Activity update, and the count of earlier unacknowledged ones. */
+  events?: RoderTurnEvents;
 }): { text: string; ledger: RoderTurnLedger } {
   const { roder, state, files } = input;
   const brief = roderBrief(roder, files);
@@ -166,10 +187,14 @@ export function composeRoderTurn(input: {
   const notesChanged = previous
     ? previous.board.files[RODER_NOTES_FILE] !== files.notes.version
     : files.notes.content.trim() !== "";
+  const events = input.events ?? { delivered: [], unacknowledged: 0 };
+  const happened = eventLines(events, roder.id);
   let context: string;
-  if (!previous) context = `${brief}\n\n${summary(state, board)}`;
+  if (!previous)
+    context = `${brief}\n\n${summary(state, board)}${happened.length ? `\n${list(happened).trimEnd()}` : ""}`;
   else {
-    const lines = changes(board, previous.board);
+    // Events lead, so the line cap never hides them.
+    const lines = [...happened, ...changes(board, previous.board)];
     context =
       (previous.brief === key ? "" : `${brief}\n\n`) +
       (lines.length
@@ -177,6 +202,7 @@ export function composeRoderTurn(input: {
         : `## Since your last turn\nNo changes (revision ${board.revision}).`);
   }
   if (notesChanged) context += notesSection(files.notes);
+  if (events.delivered.length) context += `\n\n${activityUpdateSection(events.delivered, roder, state.issues)}`;
   return {
     text: wrapRoderTurn(context, input.heading ?? "User message", input.message),
     ledger: { version: 1, threadId: roder.threadId, brief: key, board },

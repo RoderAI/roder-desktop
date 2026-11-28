@@ -4,6 +4,7 @@ import type {
   RoderAgentDetail,
   RoderAgentPromote,
   RoderAgentUpdate,
+  RoderEvent,
   RoderFile,
   RoderFilePath,
   RoderFileRestore,
@@ -27,6 +28,8 @@ export const roderAgentsIpc = {
   cancelWake: (id: string, wakeId: string) => request<RoderAgentDetail>("cancelWake", { id, wakeId }),
   compact: (id: string) => request<{ compacted: boolean; reason?: string }>("compact", { id }),
   freshConversation: (id: string) => request<RoderAgentDetail>("freshConversation", { id }),
+  /** Worker reports, stops and the user's comments, oldest first (the newest 200). */
+  events: (id: string) => request<{ events: RoderEvent[] }>("events", { id }),
   listFiles: (id: string) => request<{ files: RoderFileVersion[] }>("files/list", { id }),
   readFile: (id: string, path: RoderFilePath, version?: number) =>
     request<RoderFile>("files/read", { id, path, ...(version === undefined ? {} : { version }) }),
