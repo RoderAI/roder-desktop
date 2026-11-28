@@ -58,6 +58,7 @@ const kindVerb: Record<IssueActivity["kind"], string> = {
   pullRequest: "linked a pull request",
   thread: "linked a thread",
   closed: "closed the issue",
+  report: "reported",
 };
 
 const timeLabel = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
