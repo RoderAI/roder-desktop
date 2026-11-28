@@ -65,12 +65,15 @@ test("roder_files lists and reads the guides", async () => {
     await roders.handleRequest("desktop/roders/files/read", { id: roder.id, path: "guide/issues.md" }),
   ).toMatchObject({ readOnly: true, content: expect.stringContaining("# Writing issues") });
   await expect(roders.handleTool("roder_files", { path: "guide/nope.md" }, thread)).rejects.toThrow(/No guide at/);
-  await expect(roders.handleTool("roder_files", { path: "guide/commands.md", version: 1 }, thread)).rejects.toThrow(
-    /Guides have no versions/,
-  );
-  await expect(roders.handleTool("roder_files", { path: "guide/commands.md", history: true }, thread)).rejects.toThrow(
-    /Guides have no versions/,
-  );
+  // Guides have one version: a version or history sent with one still reads it (ZAP-17).
+  expect(await roders.handleTool("roder_files", { path: "guide/commands.md", version: 1 }, thread)).toMatchObject({
+    path: "guide/commands.md",
+    readOnly: true,
+  });
+  expect(await roders.handleTool("roder_files", { path: "guide/commands.md", history: true }, thread)).toMatchObject({
+    path: "guide/commands.md",
+    versions: [{ path: "guide/commands.md", version: 0, readOnly: true }],
+  });
   await roders.stop();
 });
 

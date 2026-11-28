@@ -32,7 +32,8 @@ Actions (? = optional): ${roderActionCatalog()}.
 ${roderActions.map((action) => `- ${roderActionSignature(action)}: ${action.summary}`).join("\n")}
 
 ## Fields
-- details (createIssue, editIssue) = {title, description, status, priority, owner, doneCriteria, outOfScope, parent: issue id or null}. editIssue changes only the fields you send.
+- details (createIssue, editIssue) = {title, description, status, priority, owner, doneCriteria, outOfScope, parent: an issue id, or "" to detach it}. editIssue changes only the fields you send.
+- Optional fields can be omitted or sent as null: null never sets or clears anything. expectedRevision null skips the revision check.
 - Owners: {"type": "roder"} (you) or {"type": "thread", "threadId": ...}, which also links that thread. Hand an issue to the user only with askUser.
 - issueId takes an issue's id or its number, such as 12.
 - Status values: ${issueStatuses.join(", ")}. Priority: ${issuePriorities.join(", ")}.
@@ -44,7 +45,7 @@ ${roderActions.map((action) => `- ${roderActionSignature(action)}: ${action.summ
 ## Results and reads
 roder_command returns the new revision, the changed issue, file, status or worker, and a one-line summary. A delegate result says whether the worker starts now or waits at a queue position (over maxConcurrentWorkers it starts when a running worker goes idle). Retrying a commandId with the same input returns the original result and changes nothing.
 roder_issue {roderId} reads the whole board with the current revision; roder_issue {roderId, issueId} reads one issue in full.
-roder_files {} lists your files with their versions and these guides; roder_files {path} reads one file or guide; roder_files {path, version} an older version; roder_files {path, history: true} its versions.
+roder_files {} lists your files with their versions and these guides; roder_files {path} reads one file or guide; roder_files {path, version} an older version; roder_files {path, history: true} its versions. Guides have one version, so version and history don't change a guide read.
 `;
 }
 
