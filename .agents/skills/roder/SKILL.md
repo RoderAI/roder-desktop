@@ -1,42 +1,47 @@
 ---
 name: roder
-description: Create a Roder (a long-lived Roder Desktop project agent) when the user asks for one or invokes $roder.
+description: Create a Roder (a long-lived Roder Desktop project coordinator) when the user asks for one or invokes $roder.
 ---
 
 # Roder
 
-This skill ships with Roder Desktop and works outside this repository. Use it
-when the user asks for a Roder, a long-lived project assistant, or
-invokes `$roder`.
+A Roder is a long-lived coordinator for one project workspace in Roder
+Desktop. It keeps one thread, versioned files (`INSTRUCTIONS.md`, the user's
+`AGENTS.md`, `NOTES.md`, `WORKERS.md`, `DIGEST.md`) and the project's issue
+board. It delegates repository work to worker threads, each in its own git
+worktree, reads their reports, and asks the user on an issue when only they
+can decide; the user's answer goes straight back to the thread that asked. It
+never edits code or merges by itself.
 
-Use `roder_create` to create a Roder. Ask only for a
-missing agent display name or long-lived mission; reuse details already supplied
-instead of sending the user to the UI. By default the tool uses the current
-thread's workspace; pass `workspaceId` only when the user specifies a
-different existing workspace. Omit unused optional fields rather than supplying
-empty strings (empty optional strings are treated as omitted). If the user names
-a workspace, pass `workspaceName` directly instead of asking for an internal ID.
-Do not combine `workspaceId` and `workspaceName`. Use
-`roder_workspaces` to list existing workspace names and IDs if needed;
-`projects_list` lists issue projects, not workspaces. If names are duplicated, ask
-the user to choose from the returned workspaces. Never guess or create a workspace.
-Optionally pass both `modelProvider` and
-`model` (and `reasoning`) when requested.
+Use this skill when the user asks for a Roder or a long-lived project
+assistant, or invokes `$roder`. It ships with Roder Desktop and works in any
+workspace.
 
-New Roders start paused. Do not enable proactive runs, schedule
-wakes, or start a run unless explicitly requested. Report the returned agent
-ID, workspace ID, thread ID and paused status. Do not claim success before
-the tool returns.
+## Create one
 
-A mission spanning multiple repositories does not configure cross-repository
-access or monitoring. Explain any access that still needs to be set up.
+- Ask only for what is missing: a display name and a long-lived mission. Reuse
+  details already given; don't send the user to the UI.
+- Call `roder_create` with `name` and `mission`. It uses this thread's
+  workspace by default. If the user names another workspace, pass
+  `workspaceName` (or `workspaceId`, never both); `roder_workspaces` lists
+  them. `projects_list` lists issue projects, not workspaces. If a name is
+  ambiguous, ask the user to choose; never guess or create a workspace.
+- Pass `modelProvider` and `model` together (and `reasoning`) only when the
+  user asked for them. Omit unused optional fields.
+- If this thread has no `roder_create` tool, it is older than the tool: ask the
+  user to start a new chat. Don't invent a fallback.
 
-The desktop must remain running for proactive work. If an older thread does not
-advertise the creation tool, ask the user to start a new chat; do not invent a
-fallback scheduler or claim the agent was created.
+## After creating it
 
-For user-requested Roder configuration, use `$roder-config` with `desktop_config`.
-Read the skill through `desktop_config` using method `skills/read` and params
-`{"selector":{"name":{"name":"roder-config"}}}`. Inspect current settings, apply
-only requested changes, and verify the result. Never pass credentials through
-this tool. Enabling executable MCP integrations requires explicit user approval.
+- New Roders start paused. Creating one does not allow you to enable proactive
+  work, schedule wakes, change budgets or start a run; only the user does that,
+  in the app, and proactive work needs the desktop running.
+- Report the returned Roder ID, workspace ID, thread ID and paused status, only
+  after the tool returns. Keep any error the tool gives.
+- A mission that spans several repositories doesn't set up access to them; say
+  what still needs to be set up.
+
+For other Roder Desktop settings, use `$roder-config` through `desktop_config`
+(`skills/read` with `{"selector":{"name":{"name":"roder-config"}}}`). Change
+only what was asked, verify it, never pass credentials, and get the user's
+approval before enabling an executable MCP integration.
