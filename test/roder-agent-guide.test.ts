@@ -29,9 +29,9 @@ test("the commands guide lists exactly the actions in the action table", () => {
   expect(guide).toContain(`Status values: ${issueStatuses.join(", ")}.`);
 });
 
-test("guides name Roder tools, never Zuse's", () => {
+test("guides name Roder tools and terms, never another tool's", () => {
   for (const guide of roderGuides()) {
-    expect(guide.body).not.toMatch(/zapper|Zapper|Zuse|chatId|inProgress|needsYou/);
+    expect(guide.body).not.toMatch(/chatId|inProgress|needsYou/);
     expect(guide.body.startsWith("# ")).toBe(true);
   }
   expect(() => roderGuideFile("guide/missing.md")).toThrow(

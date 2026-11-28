@@ -1,8 +1,7 @@
-// `roder_command` and `roder_issue`, modelled on Zuse's `command_as` and
-// `check_revision` (crates/engine/src/zappers.rs). Decision D5: no SQLite. Each
-// Roder has one JSON ledger holding its revision, the revision at which each
-// target last changed, and a bounded ledger of receipts. The Roder service
-// calls in here from its one serialized queue, so commands never interleave.
+// `roder_command` and `roder_issue`: commands applied with a revision check.
+// Decision D5: no SQLite. Each Roder has one JSON ledger holding its revision,
+// the revision at which each target last changed, and a bounded ledger of
+// receipts. The Roder service calls in here from its one serialized queue, so commands never interleave.
 //
 // A command records a pending receipt, applies its action through the issue
 // service or the file store, then records the result. A failed action leaves
@@ -67,7 +66,7 @@ export type RoderCommandOptions = {
   freshConversation: (roder: RoderAgent) => Promise<string>;
 };
 
-/** What a worker thread may do with roder_command (Zuse `crates/engine/src/rpc/zappers.rs`). */
+/** What a worker thread may do with roder_command: report on its issue, nothing else. */
 export const RODER_WORKER_ACTIONS: readonly RoderActionType[] = ["commentIssue", "linkIssuePullRequest"];
 
 /** Who sends a command: the Roder's own thread, or one of its worker threads. */
@@ -93,7 +92,7 @@ function canonical(value: unknown): string {
 
 const digest = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex").slice(0, 32);
 
-/** What an issue's revision tracks: its details, not its activity or links (Zuse `record_changes`). */
+/** What an issue's revision tracks: its details, not its activity or links, so a comment never causes a conflict. */
 const issueFingerprint = (issue: Issue) =>
   digest({
     projectId: issue.projectId,
@@ -234,7 +233,7 @@ export function createRoderCommands(options: RoderCommandOptions) {
     return found;
   }
 
-  /** Zuse `check_revision`: a stale revision conflicts only on what the action depends on. */
+  /** A stale revision conflicts only on what the action depends on. */
   function checkRevision(ledger: Ledger, expected: number | undefined, action: RoderAction, roder: RoderAgent) {
     if (expected === undefined || expected === ledger.revision) return;
     const current = ledger.revision;

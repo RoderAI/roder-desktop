@@ -1,6 +1,5 @@
-// The standing brief a Roder works under, modelled on Zuse's coordinator brief
-// (crates/engine/src/zappers.rs `coordinator_brief`, `purpose_section` and
-// turn_prompt.rs `rules_section`): who it is, the rules it must never break, an
+// The standing brief a Roder works under, modelled on the reference
+// coordinator design's brief: who it is, the rules it must never break, an
 // index of the guides it opens on demand, the user's rules and its purpose. It
 // reaches a conversation once, in its first turn, and again only when it
 // changes (see turn-prompt.ts), so it stays small: shapes, the lifecycle, the
@@ -17,11 +16,11 @@ import {
 import { roderGuideIndex } from "./guide";
 
 /**
- * An upper bound on the brief, in UTF-8 bytes. Zuse's `SYSTEM_PROMPT_MAX` only
- * chooses between its system prompt and a turn; a Roder's brief always rides
- * in a turn, so its size is bounded by the two file caps instead: the fixed
- * text, 16 KiB of AGENTS.md and 16 KiB of INSTRUCTIONS.md, each cut with a
- * line that says where to read the rest.
+ * An upper bound on the brief, in UTF-8 bytes. A Roder's brief always rides
+ * in a turn, never in a system prompt, so it has no cap of its own; its size
+ * is bounded by the two file caps instead: the fixed text, 16 KiB of
+ * AGENTS.md and 16 KiB of INSTRUCTIONS.md, each cut with a line that says
+ * where to read the rest.
  */
 export const RODER_BRIEF_MAX_BYTES = 8 * 1024 + RODER_RULES_PROMPT_MAX_BYTES + RODER_INSTRUCTIONS_PROMPT_MAX_BYTES;
 

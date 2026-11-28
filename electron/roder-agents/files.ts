@@ -1,5 +1,4 @@
-// A Roder's versioned files, modelled on Zuse Zapper files
-// (crates/engine/src/zappers/files.rs). Each Roder has five reserved files.
+// A Roder's versioned files. Each Roder has five reserved files.
 // Every write is a new version guarded by `expectedVersion`; restore copies an
 // old version into a new one, so history only grows.
 //
@@ -26,15 +25,15 @@ export const RODER_NOTES_FILE = "NOTES.md";
 export const RODER_WORKERS_FILE = "WORKERS.md";
 export const RODER_DIGEST_FILE = "DIGEST.md";
 
-/** Largest content of one version, in UTF-8 bytes (Zuse: 1 MiB). */
+/** Largest content of one version, in UTF-8 bytes: 1 MiB. */
 export const RODER_FILE_MAX_BYTES = 1024 * 1024;
-/** How much of AGENTS.md reaches a Roder turn (Zuse RULES_MAX). */
+/** How much of AGENTS.md reaches a Roder turn: 16 KiB, so the user's rules fit beside the brief. */
 export const RODER_RULES_PROMPT_MAX_BYTES = 16 * 1024;
-/** How much of NOTES.md reaches a Roder turn (Zuse NOTES_MAX). */
+/** How much of NOTES.md reaches a Roder turn: 8 KiB, so memory stays a small part of each turn. */
 export const RODER_NOTES_PROMPT_MAX_BYTES = 8 * 1024;
 /**
- * How much of INSTRUCTIONS.md the brief carries. Zuse sends its purpose doc whole and only bounds the
- * whole brief (SYSTEM_PROMPT_MAX, 24 KiB); a Roder's brief always rides in a turn, so it takes AGENTS.md's 16 KiB.
+ * How much of INSTRUCTIONS.md the brief carries. The brief has no cap of its own because it always rides
+ * in a turn, so the purpose gets the same 16 KiB as AGENTS.md.
  */
 export const RODER_INSTRUCTIONS_PROMPT_MAX_BYTES = 16 * 1024;
 const SUMMARY_MAX_CHARS = 500;
@@ -84,8 +83,7 @@ async function writeAtomic(path: string, contents: string) {
 
 /**
  * `text` cut to at most `maxBytes` UTF-8 bytes on a character boundary, with a
- * line saying what was left out and where to read the rest. Matches Zuse's
- * `excerpt` in turn_prompt.rs.
+ * line saying what was left out and where to read the rest.
  */
 export function roderFileExcerpt(path: RoderFilePath, text: string, maxBytes: number): string {
   const trimmed = text.trim();
