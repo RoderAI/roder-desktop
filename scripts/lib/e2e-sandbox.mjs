@@ -140,11 +140,12 @@ export function git(cwd, args, options = {}) {
  *   <root>/home                              HOME for the app and everything it starts
  *   <root>/home/.roder                       the engine's state (RODER_DATA_DIR / RODER_CONFIG_DIR)
  *   <root>/home/.roder/auth -> authDir       the engine's sign-in store, linked, never copied
+ *   <root>/home/Library/Keychains -> ...     only with keychainDir, for the Claude Code CLI
  *   <root>/home/projects/roders-e2e-scratch  the project
  *   <root>/origin.git                        its bare origin
  *   <root>/userData                          the Chromium profile (RODER_DESKTOP_USER_DATA_DIR)
  */
-export function createSandbox({ authDir }) {
+export function createSandbox({ authDir, keychainDir }) {
   // /tmp rather than the per-user temp directory, whose name would show in screenshots of paths.
   const root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "roders-e2e-")));
   const home = join(root, "home");
@@ -155,6 +156,12 @@ export function createSandbox({ authDir }) {
   for (const dir of [engineDir, userData, scratch]) mkdirSync(dir, { recursive: true });
 
   if (authDir && existsSync(authDir)) symlinkSync(authDir, join(engineDir, "auth"), "dir");
+  // The Claude Code CLI keeps its sign-in in the macOS login keychain, which is found through
+  // HOME. Linking the keychain directory lets the CLI in the sandbox use that sign-in.
+  if (keychainDir && existsSync(keychainDir)) {
+    mkdirSync(join(home, "Library"), { recursive: true });
+    symlinkSync(keychainDir, join(home, "Library", "Keychains"), "dir");
+  }
   // Skip first-run onboarding; the flow under test starts at the project picker.
   writeFileSync(
     join(engineDir, "desktop-onboarding.json"),

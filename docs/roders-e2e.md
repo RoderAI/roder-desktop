@@ -10,20 +10,27 @@ pnpm bundle:roder     # once, builds resources/bin/roder
 pnpm e2e:roders
 ```
 
-A run takes five to fifteen minutes. It opens an app window; leave it alone while it runs. The exit
+A run takes two to ten minutes per model. It opens an app window; leave it alone while it runs. The exit
 code is 0 when no step failed. The report and screenshots go to `.qa/roders-e2e/` (ignored by git):
 `report.md`, `report.json`, `app.log` and one PNG per screenshot.
 
-| Option                       | Meaning                                                           |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `--out <dir>`                | Where the report and screenshots go. Default `.qa/roders-e2e`.    |
-| `--model <provider>:<model>` | The Roder's model. Default `codex:gpt-6.2-astra`.                 |
-| `--reasoning <effort>`       | Recorded in the report. The dialog's default effort is used.      |
-| `--auth-dir <dir>`           | The engine sign-in store to link. Default `~/.roder/auth`.        |
-| `--turn-minutes <n>`         | How long to wait for one model turn. Default 8.                   |
-| `--stop-after <step>`        | Stop after this step number; later steps are reported as skipped. |
-| `--keep-open`                | Leave the app running at the end, until Ctrl-C, to look around.   |
-| `--keep-temp`                | Keep the sandbox directory instead of deleting it.                |
+| Option                          | Meaning                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `--out <dir>`                   | Where the report and screenshots go. Default `.qa/roders-e2e`.                                       |
+| `--models <provider>:<model>,…` | The models to run, one whole flow each. Default `codex:gpt-6.2-astra,claude-code:claude-sonnet-5-5`. |
+| `--auth-dir <dir>`              | The engine sign-in store to link. Default `~/.roder/auth`.                                           |
+| `--no-keychain-link`            | Do not link the login keychain for a `claude-code` model (see Model credentials).                    |
+| `--turn-minutes <n>`            | How long to wait for one model turn. Default 8.                                                      |
+| `--stop-after <step>`           | Stop after this step number; later steps are reported as skipped.                                    |
+| `--keep-open`                   | Leave the app running at the end, until Ctrl-C, to look around.                                      |
+| `--keep-temp`                   | Keep the sandbox directory instead of deleting it.                                                   |
+
+By default the flow runs twice, once on a GPT model through the engine's Codex sign-in and once on
+an Anthropic model through Claude Code. Each model gets its own sandbox and its own app launch, one
+after the other. `report.md` in the output folder has one column per model; each model's own
+report, screenshots and `app.log` are in a folder named after it. With one model, everything is
+written straight into the output folder. The Roder uses the reasoning effort the dialog selects for
+the model, and its workers use the Roder's model.
 
 ## What it checks
 
@@ -34,7 +41,7 @@ code is 0 when no step failed. The report and screenshots go to `.qa/roders-e2e/
 | 3    | Sends the Roder a request from its thread's composer: add a one-line `CONTRIBUTING.md`.                                                    |
 | 4    | The issue store has an issue with `doneCriteria`, created by the Roder through `roder_command`.                                            |
 | 5    | A worker thread runs in a new worktree on `roder/issue-<n>-<hex>`, forked from origin's default branch; the primary checkout is unchanged. |
-| 6    | The worker's last message starts `Status: done`, and `CONTRIBUTING.md` is in its worktree.                                                 |
+| 6    | The worker's last message ends in a `Status: done` report, and `CONTRIBUTING.md` is in its worktree.                                       |
 | 7    | Pending until slice 7 (supervision) merges: the report lands on the issue and the Roder wakes with an Activity update.                     |
 | 8    | The Roder calls `askUser`; the answer is typed into the Roder page's **Answer and hand back** box, and the issue leaves `needs_you`.       |
 | 9    | **Fresh conversation** moves the Roder to a new thread; file versions, issues and workers are the same before and after.                   |
@@ -42,7 +49,9 @@ code is 0 when no step failed. The report and screenshots go to `.qa/roders-e2e/
 
 Model output varies, so every assertion reads state: `issues/issues.json` and `roders/` in the
 sandbox profile, the engine's thread records, and git. No assertion reads the model's wording,
-except the first line of the worker's report, which the worker brief fixes as `Status: done`.
+except the worker's `Status: done` line, which the worker brief fixes. The step's detail says where that
+line sits: the Claude Code provider stores a whole turn as one message, so the report follows the
+worker's earlier narration without a line break.
 
 Step 7 looks for the `roder_events` tool on the Roder's thread. While it is missing the step is
 reported as pending; once slice 7 is merged the same command runs the check. Step 8 checks that the
@@ -58,6 +67,7 @@ The run never reads or writes your real app data. Everything lives under one tem
   home/                              HOME for the app and everything it starts
   home/.roder/                       the engine's state (threads, workspaces, config)
   home/.roder/auth -> ~/.roder/auth  the engine's sign-in store, linked
+  home/Library/Keychains -> ...      claude-code models only, see Model credentials
   home/projects/roders-e2e-scratch/  the project, a new git repository
   origin.git/                        its bare origin
   userData/                          the Chromium profile: Roders, issues, settings
@@ -95,6 +105,16 @@ sign-in entirely, sign a separate engine directory in and pass it:
 RODER_DATA_DIR=/path/to/e2e-engine resources/bin/roder auth login codex
 pnpm e2e:roders --auth-dir /path/to/e2e-engine/auth
 ```
+
+A `claude-code` model is different. The engine runs the Claude Code CLI, which keeps its sign-in
+in the macOS login keychain, and the keychain is found through `HOME`. With the sandbox home the
+CLI reports "not logged in". For a `claude-code` model only, the sandbox's
+`home/Library/Keychains` is a symbolic link to your real `~/Library/Keychains`, so the CLI finds the
+sign-in it already has. This makes your login keychain the default keychain for the processes of
+that run; like the engine's store, the CLI may write a refreshed token back to it. The app itself
+still uses the mock keychain. Pass `--no-keychain-link` to leave the keychain out, and set
+`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in the environment
+instead; the run passes its environment to the app.
 
 ## Driving the app
 
