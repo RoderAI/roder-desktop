@@ -86,8 +86,8 @@ cap in this MVP.
 
 ## Brief, guides and turns
 
-A Roder is prompted the way Zuse prompts Zappers: a coordinator that plans,
-delegates, checks and reports, and tracks work as issues.
+A Roder is prompted as a coordinator, after the coordinator model Roders are
+based on: it plans, delegates, checks and reports, and tracks work as issues.
 
 **Brief** (`electron/roder-agents/brief.ts`). It holds, in order:
 
@@ -108,10 +108,11 @@ delegates, checks and reports, and tracks work as issues.
 
 The brief carries the first 16 KiB of `AGENTS.md` and the first 16 KiB of
 `INSTRUCTIONS.md`, each cut with a line that says how to read the rest, so it
-is at most 40 KiB with its fixed text. Zuse's 24 KiB `SYSTEM_PROMPT_MAX` only
-chooses between a system prompt and a turn, and a Roder's brief always rides in
-a turn. The brief tells the Roder to hand repository work to a worker thread
-with the `delegate` action (see [Workers](#workers)).
+is at most 40 KiB with its fixed text. There is no separate cap on the whole
+brief: such a cap would only choose between a system prompt and a turn, and a
+Roder's brief always rides in a turn. The brief tells the Roder to hand
+repository work to a worker thread with the `delegate` action (see
+[Workers](#workers)).
 
 **Guides** (`electron/roder-agents/guide.ts`). Five read-only reference files
 the Roder opens with `roder_files {path}` before it acts in their area:
@@ -208,9 +209,9 @@ are applied through native `model/select` and saved with the Roder.
 
 ## Roder files
 
-Each Roder has five reserved files, modelled on Zuse Zapper files. New Roders
-start with every file at version 1: `INSTRUCTIONS.md` holds the mission given
-at creation and the others are empty.
+Each Roder has five reserved, versioned files. New Roders start with every
+file at version 1: `INSTRUCTIONS.md` holds the mission given at creation and
+the others are empty.
 
 | File              | Written by                              | Reaches                                 |
 | ----------------- | --------------------------------------- | --------------------------------------- |
@@ -247,9 +248,9 @@ disk untouched.
 
 A Roder changes its board, its files and its status through one tool,
 `roder_command {commandId, roderId, expectedRevision?, action}`, modelled on
-Zuse's `zapper_command`. One action table, `electron/roder-agents/actions.ts`,
-generates the tool's JSON schema, its description and the action parser.
-Actions:
+the single command tool of the reference coordinator design. One action table,
+`electron/roder-agents/actions.ts`, generates the tool's JSON schema, its
+description and the action parser. Actions:
 
 | Action                                         | Goes through                                  |
 | ---------------------------------------------- | --------------------------------------------- |
@@ -295,7 +296,7 @@ receipts. Commands run one at a time in the Roder service's queue.
   commands, such as the user editing an issue or a file, are noticed before
   the next command or read and get a revision of their own. A stale
   `expectedRevision` conflicts only when what the action depends on changed
-  after it, as in Zuse's `ConflictScope`: `editIssue`, `askUser` and
+  after it (each action has a conflict scope): `editIssue`, `askUser` and
   `closeIssue` depend on their issue's details (not its comments or links),
   `writeFile` and `restoreFile` on their file, and `setStatus` on the exact
   current revision. `delegate` depends on its issue. `createIssue`,
@@ -307,10 +308,10 @@ receipts. Commands run one at a time in the Roder service's queue.
 
 ## Workers
 
-A Roder does repository work through worker threads, modelled on Zuse's
-worker registry, outbox and `admit` (`crates/engine/src/zappers.rs`,
-`zappers/supervision.rs`). The code is `electron/roder-agents/workers.ts`
-(registry, outbox, queue, limits) and `worker-brief.ts` (what a worker reads).
+A Roder does repository work through worker threads, kept in a worker
+registry with an outbox and an admission check. The code is
+`electron/roder-agents/workers.ts` (registry, outbox, queue, limits) and
+`worker-brief.ts` (what a worker reads).
 
 - **Delegate.** `delegate {issueId, worker: {objective}, model?, base?}` makes
   a new git worktree on its own branch (`roder/issue-<number>-<8 hex>`) in the
@@ -375,10 +376,9 @@ worker registry, outbox and `admit` (`crates/engine/src/zappers.rs`,
 
 ## Supervision
 
-The app supervises a Roder's workers as the reference coordinator design does
-(`crates/engine/src/zappers/supervision.rs`). The code is
-`electron/roder-agents/supervision.ts` (deriving events, reports, the Activity
-update) and `events.ts` (the event store).
+The app supervises a Roder's workers as the reference coordinator design does.
+The code is `electron/roder-agents/supervision.ts` (deriving events, reports,
+the Activity update) and `events.ts` (the event store).
 
 **Events.** An event is `{id, threadId, kind, summary, issueId, at,
 acknowledged, notified, reported}` (`RoderEvent`). Kinds:
@@ -466,7 +466,7 @@ conversation to see them.
 
 ### Holds
 
-A worker's `hold` says who stopped it, as the reference design's `HoldSource` does:
+A worker's `hold` says who stopped it, as in the reference design:
 
 - `user`: the user stopped it, with `desktop/roders/workers/stop` or Stop in
   the worker's own thread (the host reports the renderer's `turn/interrupt`
