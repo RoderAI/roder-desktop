@@ -411,6 +411,8 @@ test("roder_issue returns the whole board or one issue in full", async () => {
   const all = await board();
   expect(all).toMatchObject({ revision: 2, issues: [{ id: issue.id, activityCount: 2 }] });
   expect(all.issues[0].description).toContain("read it in full with roder_issue");
+  // An empty issueId is a model's placeholder for "no issue": the whole board.
+  expect(await roders.handleTool("roder_issue", { roderId: roder.id, issueId: " " }, thread)).toEqual(all);
   const one = (await roders.handleTool("roder_issue", { roderId: roder.id, issueId: issue.id }, thread)) as {
     revision: number;
     issue: Issue;
@@ -504,4 +506,35 @@ test("the tool description and schema list exactly the actions in the action tab
     "Missing text. commentIssue takes commentIssue {issueId, text}",
   );
   expect(() => parseRoderAction({ type: "setStatus", status: "paused", extra: 1 })).toThrow(/Unknown field extra/);
+});
+
+// Recorded from a real model: it fills every optional argument with a placeholder.
+test("a command whose optional fields hold a model's placeholders is applied", async () => {
+  const { command, read } = await setup();
+  const created = await command(
+    {
+      type: "createIssue",
+      details: {
+        title: "Add one-line CONTRIBUTING.md",
+        description: "Add a one-line CONTRIBUTING.md at the repository root.",
+        doneCriteria: "CONTRIBUTING.md holds the line.",
+        outOfScope: "Other files.",
+        owner: { type: "roder", threadId: "" },
+        parent: null,
+        priority: "normal",
+        status: "todo",
+      },
+    },
+    { expectedRevision: 0 },
+  );
+  expect(created).toMatchObject({ revision: 1, issue: { status: "todo", owner: { type: "roder" } } });
+  const issue = await read(created.issue!.id);
+  expect(issue).toMatchObject({ parent: null, owner: { type: "roder" } });
+
+  // parent: "" is the same placeholder as null.
+  const second = await command({
+    type: "createIssue",
+    details: { title: "Second", status: "backlog", parent: "", owner: { type: "roder", threadId: "" } },
+  });
+  expect((await read(second.issue!.id)).parent).toBeNull();
 });

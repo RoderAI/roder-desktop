@@ -285,6 +285,13 @@ test("roder_files lists, reads one path or a version, and reads history", async 
   expect(
     ((await roders.handleTool("roder_files", { path: "NOTES.md", version: 1 }, thread)) as RoderFile).content,
   ).toBe("");
+  // An older version says so, since a model that always sends a version would otherwise read stale text.
+  expect(
+    await roders.handleTool("roder_files", { path: "NOTES.md", version: 1, history: false }, thread),
+  ).toMatchObject({ version: 1, currentVersion: 2, note: expect.stringContaining("Omit version") });
+  expect(await roders.handleTool("roder_files", { path: "NOTES.md", version: 2 }, thread)).not.toHaveProperty(
+    "currentVersion",
+  );
   const history = (await roders.handleTool("roder_files", { path: "NOTES.md", history: true }, thread)) as {
     versions: RoderFileVersion[];
   };

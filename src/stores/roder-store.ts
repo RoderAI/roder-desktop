@@ -1966,7 +1966,32 @@ export const useRoderStore = create<RoderStore>()(
           };
         }),
       applyStderr: (message) => set((state) => ({ stderr: [message, ...state.stderr].slice(0, 8) })),
-      applyNotification: (notification) => set((state) => reduceNotification(state, notification)),
+      applyNotification: (notification) => {
+        set((state) => reduceNotification(state, notification));
+        // The engine titles a thread from its first message and sends no rename. A thread the main
+        // process started (a Roder's worker) never had a prompt typed here, so it would stay
+        // "Untitled thread" until the next launch. Take its title from the list when its turn
+        // starts or ends, and leave every other thread's title as it is.
+        if (notification.method !== "turn/started" && notification.method !== "turn/completed") return;
+        const threadId = String(notificationParams(notification).threadId ?? "");
+        const untitled = get().threads.find((entry) => entry.id === threadId);
+        if (!untitled || !isUntitledThread(untitled)) return;
+        void roderIpc
+          .listThreads(50)
+          .then((result) => {
+            const listed = (result.data ?? []).find((entry) => entry.id === threadId);
+            if (!listed || isUntitledThread(listed)) return;
+            const patch = {
+              name: withoutRoderSender(listed.name ?? listed.preview),
+              preview: withoutRoderSender(listed.preview),
+            };
+            set((state) => ({
+              threads: patchThread(state.threads, threadId, patch),
+              threadDetails: patchThreadDetails(state.threadDetails, threadId, patch),
+            }));
+          })
+          .catch(() => undefined);
+      },
     }),
     {
       name: "roder-desktop-navigation",
@@ -2851,6 +2876,11 @@ function preserveOptimisticThreadTitle(incoming: RoderThread, existing: RoderThr
     name: existing.name ?? existing.preview,
     preview: existing.preview,
   };
+}
+
+/** A worker's first message starts with who sent it (worker-brief.ts); a title reads better without. */
+function withoutRoderSender(title: string): string {
+  return title.replace(/^\[From the Roder "[^"]*"\]\s*/u, "");
 }
 
 function isUntitledThread(thread: RoderThread): boolean {

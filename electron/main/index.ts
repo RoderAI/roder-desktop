@@ -127,6 +127,7 @@ import {
   type AppCommand,
 } from "./shortcuts";
 import { rendererZoomFactor, scaleRendererBounds } from "./renderer-scale";
+import { resolveUserDataDir } from "./user-data-dir";
 import { mainPanelMinWidth, mainWindowMinHeight, mainWindowMinWidth } from "./window-options";
 
 function getRoderExtraEnv(): Record<string, string> {
@@ -210,9 +211,11 @@ type AppServerEvent = {
 };
 
 app.setName(appName);
-// Keep the live-reload, packaged dev, and release Chromium profiles separate.
-if (devApp) {
-  app.setPath("userData", join(app.getPath("appData"), packagedDev ? "Roder Dev Build" : "Roder Dev"));
+// Keep the live-reload, packaged dev, and release Chromium profiles separate. A dev app can be
+// pointed at a throwaway profile with RODER_DESKTOP_USER_DATA_DIR (see user-data-dir.ts).
+const userDataDir = resolveUserDataDir({ env: process.env, appData: app.getPath("appData"), devApp, packagedDev });
+if (userDataDir) {
+  app.setPath("userData", userDataDir);
 }
 app.setAboutPanelOptions({ applicationName: appName });
 if (!app.commandLine.hasSwitch("remote-debugging-port")) {

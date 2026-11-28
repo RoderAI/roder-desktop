@@ -475,6 +475,14 @@ and ignores irrelevant streaming notifications. At most 50 pending wakes,
 20 event methods, 100 runs per rolling day, and 60 minutes per run are allowed.
 These hard ceilings cannot be increased through agent tools.
 
+Models often fill optional tool arguments with placeholders instead of leaving
+them out, so the tools read those as "not given": `roder_files` ignores
+`version` on a guide and treats `history: false` as absent, and when `version`
+names an older version of a file the result adds `currentVersion` and a note;
+`roder_issue` with an empty `issueId` reads the whole board; in `roder_command`
+issue details, `owner {type: "roder", threadId: ""}` is the Roder and
+`parent: ""` is no parent.
+
 Agent tools are `roder_command`, `roder_issue`, `roder_files`,
 `roder_memory_read`, `roder_memory_save`, `roder_memory_query`, and
 `roder_wake_schedule`. `roder_command` and `roder_issue` are described under

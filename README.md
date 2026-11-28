@@ -122,6 +122,7 @@ scheme. The embedded harness still uses your normal Roder state unless you set `
 | `pnpm build-storybook` | Build the catalog as a static site                       |
 | `pnpm typecheck`       | TypeScript plus workspace package checks                 |
 | `pnpm test`            | Vitest                                                   |
+| `pnpm e2e:roders`      | Roders flow in the real app, isolated (needs a sign-in)  |
 | `pnpm lint`            | oxlint                                                   |
 | `pnpm format`          | oxfmt                                                    |
 | `pnpm make`            | Typecheck, then build distributables with Electron Forge |
@@ -135,6 +136,13 @@ The preview uses the desktop's fonts, styles, and components without starting El
 or the embedded harness. Use the paintbrush toolbar to switch between light and dark.
 Stories and local fixtures live in `src/stories/`. `pnpm build-storybook` builds a
 static copy into `storybook-static/`.
+
+### Roders end-to-end run
+
+`pnpm e2e:roders` drives the Roders flow in the real app with the real engine and a real model: add a
+project with the picker, create a Roder, ask for a change, and check the issue, the worker's worktree, the
+answer box and the Roder page. It runs against a throwaway home, profile and scratch git repository, and
+is not part of `pnpm test`. See [`docs/roders-e2e.md`](docs/roders-e2e.md).
 
 ### The embedded harness
 

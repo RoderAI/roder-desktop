@@ -104,6 +104,8 @@ const issueFingerprint = (issue: Issue) =>
   });
 
 /** Issue-service errors name the issues_* tools; a Roder uses roder_command actions. */
+const blank = (value: unknown) => value === null || (typeof value === "string" && !value.trim());
+
 function roderIssueError(error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
   return new Error(
@@ -255,7 +257,16 @@ export function createRoderCommands(options: RoderCommandOptions) {
     const allowed = Object.keys(roderIssueDetailsSchema.properties as ObjectValue);
     for (const key of Object.keys(input))
       if (!allowed.includes(key)) throw new Error(`Unknown issue field ${key}; details takes ${allowed.join(", ")}`);
-    return input;
+    // Models fill optional fields with placeholders. An empty id names nothing, so it means "none":
+    // owner {type: "roder", threadId: ""} is the Roder, and parent "" is no parent.
+    const cleaned = { ...input };
+    const owner = cleaned.owner as ObjectValue | null;
+    if (owner && typeof owner === "object" && owner.type !== "thread" && blank(owner.threadId)) {
+      const { threadId: _threadId, ...rest } = owner;
+      cleaned.owner = rest;
+    }
+    if (cleaned.parent === "") cleaned.parent = null;
+    return cleaned;
   }
 
   async function issueAction(
@@ -629,8 +640,10 @@ export function createRoderCommands(options: RoderCommandOptions) {
       roderIdOf(input, roder);
       const ledger = await load(roder);
       if (await observe(roder, ledger)) await save(roder, ledger);
-      if (input.issueId !== undefined) {
-        const issue = await resolveIssue(roder, input.issueId);
+      // A model's placeholder for "no issue" (an empty string or null) reads the whole board.
+      const wanted = typeof input.issueId === "string" ? input.issueId.trim() : input.issueId;
+      if (wanted !== undefined && wanted !== null && wanted !== "") {
+        const issue = await resolveIssue(roder, wanted);
         return { roderId: roder.id, revision: ledger.revision, issue };
       }
       const current = await board(roder);
