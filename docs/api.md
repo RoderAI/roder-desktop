@@ -930,9 +930,10 @@ Behavior:
 - Uses explicit model/provider/reasoning overrides first, then the thread's
   selected provider/model/reasoning when known.
 - The server applies `policyMode` to the runtime, not the thread. Desktop
-  always sets its Roder thread to Full access (`bypass`) with `thread/set_mode`
-  first, then starts the turn without `policyMode` so it does not change
-  permissions in other threads.
+  requests Full access (`bypass`) with `thread/set_mode` first, then starts the
+  turn without `policyMode` so it does not change permissions in other
+  threads. If the engine reports `default` for a manual Roder
+  chat, Desktop sets and verifies `default` on that thread before sending.
 - Starts a runtime turn and records the active turn id for optional
   `turn/interrupt`.
 

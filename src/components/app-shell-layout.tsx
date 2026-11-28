@@ -26,6 +26,7 @@ import {
 import { RightWorkspacePanelShell } from "@/components/right-workspace-panel-shell";
 import { TopBar, WorkspacePanelToggleButton, type WorkspacePanel } from "@/components/top-bar";
 import type { ThreadHunkSummary } from "@/hooks/use-thread-hunk-summary";
+import { reviewTurnChangeLabel, type ReviewTurnChangeSummary } from "@/lib/review-changes";
 import {
   canShowWorkspacePanelForGroupWidth,
   clampSidebarWidth,
@@ -76,6 +77,7 @@ export type AppShellLayoutProps = {
   isPluginsRoute: boolean;
   fullPageRoute?: FullPageRoute | null;
   hunkSummary: ThreadHunkSummary;
+  latestReviewChanges?: { turnId: string; summary: ReviewTurnChangeSummary };
   hasMoreThreads: boolean;
   loadingMoreThreads: boolean;
   panelTabs: RouteWorkspacePanel[];
@@ -143,6 +145,7 @@ export function AppShellLayout({
   isPluginsRoute,
   fullPageRoute = isPluginsRoute ? "plugins" : null,
   hunkSummary,
+  latestReviewChanges,
   hasMoreThreads,
   loadingMoreThreads,
   panelTabs,
@@ -196,6 +199,12 @@ export function AppShellLayout({
   onSendPrompt,
   onToggleSidebar,
 }: AppShellLayoutProps): React.JSX.Element {
+  const reviewChangesAction = latestReviewChanges && {
+    label: reviewTurnChangeLabel(latestReviewChanges.summary),
+    additions: latestReviewChanges.summary.additions,
+    deletions: latestReviewChanges.summary.deletions,
+    onReview: () => onReviewScopeChange("turn", latestReviewChanges.turnId),
+  };
   const roderAgentsState = useSidebarRoderAgents();
   const roderAgentId = roderAgentsState.roderAgents.find((agent) => agent.threadId === activeThreadId)?.id ?? null;
   const panelEntries = rightWorkspacePanelEntriesForThread(roderAgentId);
@@ -507,6 +516,7 @@ export function AppShellLayout({
           <>
             {!useWindowTopBar && (
               <TopBar
+                reviewChanges={reviewChangesAction}
                 thread={activeThread}
                 goal={activeThreadGoal}
                 threads={threadOptions}
@@ -707,6 +717,7 @@ export function AppShellLayout({
           </div>
         ) : (
           <TopBar
+            reviewChanges={reviewChangesAction}
             thread={activeThread}
             goal={activeThreadGoal}
             threads={threadOptions}

@@ -835,6 +835,9 @@ export function createRoderAgentService(options: Options) {
       });
     },
     /** The permission mode for a worker thread's turns (decision D7); undefined for other threads. */
+    ownsThread(threadId: unknown): boolean {
+      return typeof threadId === "string" && roderAgents.some((entry) => entry.threadId === threadId);
+    },
     policyModeForThread(threadId: unknown) {
       return workers.find(roderAgents, threadId)?.roder.workerPolicyMode;
     },

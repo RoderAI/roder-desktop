@@ -7,6 +7,7 @@ import { useExtensionThemes } from "@/hooks/use-extension-themes";
 import { activeThreadMessagesSnapshot, useRoderAgent } from "@/hooks/use-roder-agent";
 import { useThreadHunkSummary } from "@/hooks/use-thread-hunk-summary";
 import { loadedTurnIdsKey } from "@/lib/thread-hunk-loading";
+import { finishedFolderTurnSummaries, finishedReviewTurnKey } from "@/lib/review-changes";
 import type { FilePanelIndexedPath, FilePanelSelectionIntent } from "@/lib/file-panel";
 import { mergedCommandDescriptors } from "@/lib/native-commands";
 import type { NativeCommandOutput } from "@/lib/native-command-formatters";
@@ -151,7 +152,8 @@ export function useAppShellController(): AppShellController {
   const activeWorkspaceRef = activeWorkspaceContext.ref;
   const activeWorkspaceRoots = activeWorkspaceContext.roots;
   const activeRemoteWorkspace = activeWorkspaceContext.remote;
-  const loadedTurnsKey = useRoderStore((state) => loadedTurnIdsKey(state.threadDetails[routeActiveThreadId]?.turns));
+  const threadDetails = useRoderStore((state) => state.threadDetails[routeActiveThreadId]);
+  const loadedTurnsKey = loadedTurnIdsKey(threadDetails?.turns);
   const loadedTurnIds = JSON.parse(loadedTurnsKey) as string[];
   const hunkSummary = useThreadHunkSummary(
     routeActiveThreadId,
@@ -159,9 +161,26 @@ export function useAppShellController(): AppShellController {
     workspacePanelOpen && activePanel === "review" && routeSearch.reviewScope === "thread"
       ? undefined
       : workspacePanelOpen && activePanel === "review" && routeSearch.reviewScope === "turn" && routeSearch.reviewTurnId
-        ? [routeSearch.reviewTurnId]
+        ? [...loadedTurnIds, routeSearch.reviewTurnId]
         : loadedTurnIds,
   );
+  const reviewThread = threadDetails ?? activeThread;
+  const reviewWorkspace = agent.workspaces.find((workspace) => workspace.id === reviewThread?.workspaceId);
+  const reviewRoot = reviewWorkspace?.roots.find(
+    (root) => root.id === (reviewThread?.rootId ?? reviewWorkspace.defaultRootId),
+  );
+  const finishedTurnIds = finishedReviewTurnKey(reviewThread?.turns).split("\0");
+  const reviewSummaries = finishedFolderTurnSummaries(
+    hunkSummary.turnChangeSummaries,
+    new Set(finishedTurnIds),
+    reviewThread?.status.activeTurnId ?? "",
+    reviewThread?.cwd ?? "",
+    reviewRoot?.path ?? "",
+  );
+  const latestReviewTurnId = finishedTurnIds.findLast((turnId) => reviewSummaries[turnId]);
+  const latestReviewChanges = latestReviewTurnId
+    ? { turnId: latestReviewTurnId, summary: reviewSummaries[latestReviewTurnId] }
+    : undefined;
   const folderOptions = useMemo(() => buildFolderOptions(threads, activeWorkspaceCwd), [activeWorkspaceCwd, threads]);
   const threadOptions = useMemo(() => buildThreadOptions(threads, activeWorkspaceCwd), [activeWorkspaceCwd, threads]);
   const followBottom = useCallback(() => setFollowSignal((value) => value + 1), []);
@@ -528,6 +547,7 @@ export function useAppShellController(): AppShellController {
       closeNativeModelPicker,
       followBottom,
       newProject,
+      newThreadInFolder,
       openReview,
       selectNativeCommandModel,
       sendCommandInvocation,
@@ -550,6 +570,7 @@ export function useAppShellController(): AppShellController {
       followBottom,
       followSignal,
       newProject,
+      newThreadInFolder,
       hunkSummary,
       openReview,
       routeSearch,
@@ -568,6 +589,7 @@ export function useAppShellController(): AppShellController {
   return {
     appShellContext,
     layoutProps: {
+      latestReviewChanges,
       activeThread,
       activeThreadId: routeActiveThreadId,
       activeThreadGoal: agent.activeThreadGoal,

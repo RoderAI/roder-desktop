@@ -33,6 +33,7 @@ export type AppShellContextValue = {
   closeNativeModelPicker: () => void;
   followBottom: () => void;
   newProject: () => void;
+  newThreadInFolder: (path: string, cloudMachineId?: string) => void;
   openReview: (scope: RouteReviewScope, turnId?: string) => void;
   selectNativeCommandModel: (modelId: string, modelProvider?: string) => void;
   sendCommandInvocation: (invocation: CommandInvocation) => Promise<void>;

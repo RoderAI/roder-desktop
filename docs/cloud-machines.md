@@ -11,6 +11,21 @@ runner validates remote POSIX paths using host path rules. Windows users can
 continue using **Local machine** with native Windows tools. Saved cloud profiles
 remain visible but cannot be selected or run on Windows.
 
+## Computers page
+
+**Computers** in the sidebar (below Issues) is the home for every machine
+agents run on: this computer, saved SSH/Tailscale machines, and cloud
+sandboxes. Remote targets seen in threads but not saved yet also appear here.
+
+- **Overview** shows a card for each computer, listing its projects, thread
+  count, and running agents, with a **New agent** button that starts an agent
+  on that computer. **Cross-computer projects** groups projects by folder name,
+  so you can see where the same project lives (for example, a local checkout and
+  an SSH dev box) and start an agent in any of those copies. It also lists
+  `~/.ssh/config` hosts that haven't been added.
+- **Manage** embeds the same Machines and Connections panel as
+  **Settings > Cloud Machines**.
+
 ## Connecting Blaxel
 
 In **Settings > Cloud Machines**, the **Blaxel connection** card supports:
