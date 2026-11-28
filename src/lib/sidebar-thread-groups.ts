@@ -23,21 +23,34 @@ export type SidebarThreadGroup = {
   remote?: SidebarThreadGroupRemote;
 };
 
-export function sidebarThreadGroupKey(thread: Pick<RoderThread, "cwd" | "runner">): string {
+/**
+ * Folder to list a thread under instead of its own `cwd`, by thread id. A Roder's worker runs in
+ * its own worktree but belongs to its Roder's project (roderWorkerProjectPaths).
+ */
+export type SidebarProjectPaths = ReadonlyMap<string, string>;
+
+export function sidebarThreadGroupKey(
+  thread: Pick<RoderThread, "id" | "cwd" | "runner">,
+  projectPaths: SidebarProjectPaths = new Map(),
+): string {
   if (isRemoteRunner(thread.runner)) {
     return remoteWorkspaceGroupKey(thread.runner);
   }
-  return normalizeFolderKey(thread.cwd);
+  return normalizeFolderKey(projectPaths.get(thread.id) ?? thread.cwd);
 }
 
-export function sidebarProjectOrder(threads: RoderThread[], currentOrder: string[]): string[] {
+export function sidebarProjectOrder(
+  threads: RoderThread[],
+  currentOrder: string[],
+  projectPaths: SidebarProjectPaths = new Map(),
+): string[] {
   const latestByKey = new Map<string, number>();
 
   for (const thread of threads) {
     if (thread.id.startsWith("demo-")) {
       continue;
     }
-    const key = sidebarThreadGroupKey(thread);
+    const key = sidebarThreadGroupKey(thread, projectPaths);
     latestByKey.set(key, Math.max(latestByKey.get(key) ?? -Infinity, thread.updatedAt));
   }
 
@@ -64,6 +77,7 @@ export function groupThreadsByFolder(
   threads: RoderThread[],
   projectOrder: string[],
   machines: readonly CloudMachine[] = [],
+  projectPaths: SidebarProjectPaths = new Map(),
 ): SidebarThreadGroup[] {
   const groups = new Map<string, SidebarThreadGroup>();
 
@@ -71,7 +85,7 @@ export function groupThreadsByFolder(
     if (thread.id.startsWith("demo-")) {
       continue;
     }
-    const key = sidebarThreadGroupKey(thread);
+    const key = sidebarThreadGroupKey(thread, projectPaths);
     const existing = groups.get(key);
     let group: SidebarThreadGroup;
     if (existing) {
@@ -98,10 +112,11 @@ export function groupThreadsByFolder(
         },
       };
     } else {
+      const path = projectPaths.get(thread.id) ?? thread.cwd;
       group = {
         key,
-        title: folderName(thread.cwd),
-        path: thread.cwd || "",
+        title: folderName(path),
+        path: path || "",
         threads: [],
       };
     }

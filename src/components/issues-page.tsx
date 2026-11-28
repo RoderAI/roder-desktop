@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, ClipboardList, FolderPlus, Plus, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
-import { IssueConversation } from "@/components/roder-issue-conversation";
+import { IssueConversation, threadLabel } from "@/components/roder-issue-conversation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useMountEffect } from "@/hooks/use-mount-effect";
@@ -21,12 +21,8 @@ import type { RoderThread, Workspace } from "@/types/roder";
 const controlClass =
   "h-8 rounded-lg border border-input bg-background px-2.5 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const statusLabel = (status: string) => status.replaceAll("_", " ").replace(/^./, (value) => value.toUpperCase());
-const threadName = (threads: RoderThread[], id: string) => {
-  const thread = threads.find((item) => item.id === id);
-  return thread?.name || thread?.preview || id;
-};
 const ownerLabel = (owner: IssueOwner, threads: RoderThread[]) =>
-  owner.type === "thread" ? threadName(threads, owner.threadId) : owner.type === "user" ? "You" : "Roder";
+  owner.type === "thread" ? threadLabel(threads, owner.threadId) : owner.type === "user" ? "You" : "Roder";
 
 export function IssuesPage(): React.JSX.Element {
   const { projects, issues, loading, loaded, error, refresh } = useIssuesStore();
