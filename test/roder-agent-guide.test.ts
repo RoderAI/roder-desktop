@@ -65,10 +65,9 @@ test("roder_files lists and reads the guides", async () => {
     await roders.handleRequest("desktop/roders/files/read", { id: roder.id, path: "guide/issues.md" }),
   ).toMatchObject({ readOnly: true, content: expect.stringContaining("# Writing issues") });
   await expect(roders.handleTool("roder_files", { path: "guide/nope.md" }, thread)).rejects.toThrow(/No guide at/);
-  // Models fill optional arguments with placeholders; a guide has one text, so a version is ignored.
-  expect(
-    await roders.handleTool("roder_files", { path: "guide/commands.md", version: 1, history: false }, thread),
-  ).toMatchObject({ path: "guide/commands.md", version: 0, readOnly: true });
+  await expect(roders.handleTool("roder_files", { path: "guide/commands.md", version: 1 }, thread)).rejects.toThrow(
+    /Guides have no versions/,
+  );
   await expect(roders.handleTool("roder_files", { path: "guide/commands.md", history: true }, thread)).rejects.toThrow(
     /Guides have no versions/,
   );
