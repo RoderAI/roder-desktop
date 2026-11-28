@@ -441,9 +441,21 @@ async function expectIssue(roder) {
     calls.some((call) => actionOf(call)?.type === "createIssue"),
     "No roder_command createIssue call from the Roder's thread",
   );
+  // The guides are how a Roder learns its commands. A model that fills optional arguments reads
+  // them as {path, version: 1, history: false}; that must be answered, not refused.
+  const guideReads = (await toolCalls(roder.threadId, "roder_files")).filter((call) =>
+    String(call.arguments?.path ?? "").startsWith("guide/"),
+  );
+  const refused = guideReads.filter((call) => call.refused);
+  check(!refused.length, `${refused.length} of ${guideReads.length} guide reads were refused`);
+  const filled = guideReads.filter((call) => call.arguments.version !== undefined && call.arguments.version !== null);
+  const refusedCommands = calls.filter((call) => call.refused).length;
   return {
     ...issue,
-    detail: `#${issue.number} "${issue.title}" with doneCriteria (${issue.doneCriteria.length} chars)`,
+    detail:
+      `#${issue.number} "${issue.title}" with doneCriteria (${issue.doneCriteria.length} chars); ` +
+      `${guideReads.length} guide reads, none refused (${filled.length} sent a version); ` +
+      `${calls.length} roder_command calls, ${refusedCommands} refused`,
   };
 }
 
@@ -930,7 +942,16 @@ async function toolCalls(threadId, name) {
   const events = await page.evaluate(() => window.roderDesktop.appServerEvents());
   return events
     .filter((event) => event.method === "thread/toolExecutionRequested" && event.payload?.threadId === threadId)
-    .map((event) => event.payload.call)
+    .map((event) => ({
+      ...event.payload.call,
+      // The matching thread/toolExecutionResolved says whether the desktop refused the call.
+      refused: events.some(
+        (other) =>
+          other.method === "thread/toolExecutionResolved" &&
+          other.payload?.requestId === event.payload.requestId &&
+          other.payload?.isError === true,
+      ),
+    }))
     .filter((call) => call.name === name);
 }
 
