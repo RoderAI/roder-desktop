@@ -287,7 +287,8 @@ receipts. Commands run one at a time in the Roder service's queue.
   leaves no receipt, so its `commandId` can be retried. If the app stops
   between applying an action and recording its result, a retry is refused
   with what to re-read instead of applying the action twice.
-- **Revisions.** Every applied command adds one. Changes made outside
+- **Revisions.** Every applied command adds one, except `closeIssue` on an
+  already closed issue: its result says nothing changed. Changes made outside
   commands, such as the user editing an issue or a file, are noticed before
   the next command or read and get a revision of their own. A stale
   `expectedRevision` conflicts only when what the action depends on changed
