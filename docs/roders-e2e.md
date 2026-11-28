@@ -42,7 +42,7 @@ the model, and its workers use the Roder's model.
 | 4    | The issue store has an issue with `doneCriteria`, created by the Roder through `roder_command`.                                            |
 | 5    | A worker thread runs in a new worktree on `roder/issue-<n>-<hex>`, forked from origin's default branch; the primary checkout is unchanged. |
 | 6    | The worker's last message ends in a `Status: done` report, and `CONTRIBUTING.md` is in its worktree.                                       |
-| 7    | Pending until slice 7 (supervision) merges: the report lands on the issue and the Roder wakes with an Activity update.                     |
+| 7    | The report lands on the issue once, as an event the paused Roder holds; resuming it wakes it with an Activity update listing the event.    |
 | 8    | The Roder calls `askUser`; the answer is typed into the Roder page's **Answer and hand back** box, and the issue leaves `needs_you`.       |
 | 9    | **Fresh conversation** moves the Roder to a new thread; file versions, issues and workers are the same before and after.                   |
 | 10   | The Overview, Issues, Threads and Files tabs show that state. Screenshots are cropped to the Roders page.                                  |
@@ -53,9 +53,11 @@ except the worker's `Status: done` line, which the worker brief fixes. The step'
 line sits: the Claude Code provider stores a whole turn as one message, so the report follows the
 worker's earlier narration without a line break.
 
-Step 7 looks for the `roder_events` tool on the Roder's thread. While it is missing the step is
-reported as pending; once slice 7 is merged the same command runs the check. Step 8 checks that the
-issue goes back to its owner. Delivering the answer to the worker's thread is slice 9 and is not
+Step 7 looks for the `roder_events` tool on the Roder's thread and reports pending without it. A new
+Roder is paused and a paused Roder keeps its events, so the step resumes the Roder to see the wake,
+waits for that turn to end and pauses it again, so the later steps start from the same state. Step 8 checks that the
+issue goes back to its newest linked thread, else the Roder, as the issue service hands it back; the
+Roder may already have asked the user something during the step 7 wake. Delivering the answer to the worker's thread is slice 9 and is not
 checked yet.
 
 ## Isolation

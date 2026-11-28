@@ -13,15 +13,18 @@
 // Every function here runs inside the Roder service's serialized queue and
 // mutates the Roder record in place; the service persists it.
 //
-// Supervision (slice 7) plugs in at `onTurnSettled`: it is called once a
-// worker's turn ends, before the pump hands the slot to the next delivery.
+// Supervision (supervision.ts) plugs in at `onTurnSettled`, called once a
+// worker's turn ends and before the pump hands the slot to the next delivery,
+// and at `onHoldReleased`, called when a held worker runs again.
 import { randomUUID } from "node:crypto";
 import type { Issue } from "../../src/types/issues";
 import {
+  roderWorkerHolds,
   roderWorkerPolicyModes,
   type RoderAgent,
   type RoderWorker,
   type RoderWorkerDelivery,
+  type RoderWorkerHold,
   type RoderWorkerPolicyMode,
 } from "../../src/types/roder-agents";
 import { RODER_RULES_PROMPT_MAX_BYTES, RODER_WORKERS_FILE, roderFileExcerpt, type RoderFileStore } from "./files";
@@ -61,8 +64,10 @@ type Options = {
   files: RoderFileStore;
   issues?: Pick<IssuesService, "request">;
   persist: () => Promise<void>;
-  /** Slice 7 seam: a worker's turn ended (completed, failed or interrupted). */
+  /** A worker's turn ended (completed, failed or interrupted). */
   onTurnSettled?: (roder: RoderAgent, worker: RoderWorker, params: ObjectValue) => Promise<void> | void;
+  /** A held worker started a turn again: its hold was cleared. */
+  onHoldReleased?: (roder: RoderAgent, worker: RoderWorker) => Promise<void> | void;
 };
 
 function object(value: unknown, label: string): ObjectValue {
@@ -108,7 +113,7 @@ export function loadRoderWorkerState(entry: ObjectValue): void {
     if (!["queued", "running", "idle"].includes(worker.state as string)) throw new Error("Invalid worker state");
     if (worker.queuePosition !== null) whole(worker.queuePosition, "queue position", 1, RODER_WORKER_LIMIT);
     whole(worker.followups, "worker follow-ups", 0, RODER_MAX_FOLLOWUPS);
-    if (worker.hold !== null && worker.hold !== "user" && worker.hold !== "roder")
+    if (worker.hold !== null && !roderWorkerHolds.includes(worker.hold as RoderWorkerHold))
       throw new Error("Invalid worker hold");
     whole(worker.delegatedAt, "worker timestamp", 0, Number.MAX_SAFE_INTEGER);
     if (worker.lastError !== null && typeof worker.lastError !== "string") throw new Error("Invalid worker error");
@@ -210,6 +215,13 @@ export function createRoderWorkers(options: Options) {
       workersFile: roderFileExcerpt(RODER_WORKERS_FILE, rules, RODER_RULES_PROMPT_MAX_BYTES),
       issues: await linkedIssues(worker.threadId),
     });
+  }
+
+  /** Clear a worker's hold: someone continued it, so its stop and failure reports are resolved. */
+  async function release(roder: RoderAgent, worker: RoderWorker) {
+    if (worker.hold === null) return;
+    worker.hold = null;
+    await options.onHoldReleased?.(roder, worker);
   }
 
   const remove = (roder: RoderAgent, delivery: RoderWorkerDelivery) => {
@@ -402,10 +414,15 @@ export function createRoderWorkers(options: Options) {
         worker.followups = 0;
         worker.objective = text;
       }
-      worker.hold = null;
+      await release(roder, worker);
       enqueue(roder, worker, "message", from === "user" ? text : roderWorkerMessage(roder, text));
       await options.persist();
       return worker;
+    },
+
+    /** The user stopped a worker's turn from its own thread: only they can restart it. */
+    userStopped(worker: RoderWorker): void {
+      worker.hold = "user";
     },
 
     /** Cancel what is still pending for a worker and interrupt its running turn. */
@@ -432,9 +449,9 @@ export function createRoderWorkers(options: Options) {
     },
 
     /** The user started a turn in a worker's own composer: that is a user message. */
-    userTurn(roder: RoderAgent, worker: RoderWorker): void {
+    async userTurn(roder: RoderAgent, worker: RoderWorker): Promise<void> {
       worker.followups = 0;
-      worker.hold = null;
+      await release(roder, worker);
       worker.state = "running";
       markQueue(roder);
     },
@@ -451,6 +468,8 @@ export function createRoderWorkers(options: Options) {
       if (method === "turn/started") {
         worker.state = "running";
         markQueue(roder);
+        // Someone continued it (the user in its thread, or a message the Roder was allowed to send).
+        await release(roder, worker);
         return roder;
       }
       worker.state = "idle";
