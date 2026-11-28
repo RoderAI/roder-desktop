@@ -9,7 +9,9 @@ import { activityText, IssueConversation, threadLabel } from "../src/components/
 import { RoderAgentThreads } from "../src/components/roder-agent-threads";
 import { RoderAgentView } from "../src/components/roder-agent-view";
 import {
+  answerDeliveryText,
   answerIssue,
+  handBackTarget,
   issueTimeline,
   needsYouItems,
   roderBoard,
@@ -223,6 +225,33 @@ test("a needs-you issue offers an answer that names who takes it back, with owne
   );
 });
 
+test("an answer goes back to the thread that asked, and its card says how far delivery got", () => {
+  const twoThreads: Issue = {
+    ...needsYouIssue,
+    threadIds: ["worker-1", "worker-2"],
+    activity: [entry("q1", "question", { threadId: "worker-1", text: "Which API?" })],
+  };
+  expect(handBackTarget(twoThreads)).toEqual({ type: "thread", threadId: "worker-1" });
+  expect(handBackTarget({ ...twoThreads, activity: [] })).toEqual({ type: "thread", threadId: "worker-2" });
+
+  const answered: Issue = {
+    ...needsYouIssue,
+    status: "in_progress",
+    owner: { type: "roder" },
+    activity: [
+      entry("q1", "question", { threadId: "worker-1", text: "Which API?" }),
+      entry("a1", "comment", {
+        actor: { type: "user" },
+        text: "REST",
+        delivery: { state: "held", threadId: "worker-1", reason: "the Roder stopped thread worker-1" },
+      }),
+    ],
+  };
+  const html = renderToStaticMarkup(createElement(IssueConversation, { issue: answered, threads }));
+  expect(html).toContain("Held from Wire the API: the Roder stopped thread worker-1. The Roder has it.");
+  expect(answerDeliveryText({ state: "sent", threadId: "worker-1" }, "Wire the API")).toBe("Sent to Wire the API");
+});
+
 test("the Overview tab lists what needs you before the board", () => {
   const agent = {
     id: "roder-1",
@@ -234,6 +263,7 @@ test("the Overview tab lists what needs you before the board", () => {
     sprite: null,
     workers: [worker("worker-1", { state: "running", issueId: "issue-1" })],
     outbox: [],
+    answers: [],
     maxConcurrentWorkers: 2,
     maxFollowups: 3,
   } as unknown as RoderAgent;

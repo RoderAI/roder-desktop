@@ -35,19 +35,19 @@ the model, and its workers use the Roder's model.
 
 ## What it checks
 
-| Step | What                                                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | Adds the scratch project through the custom picker (search, select, ⌘Enter).                                                               |
-| 2    | Creates the project's Roder in the dialog, then saves `INSTRUCTIONS.md` version 2 from the Files tab.                                      |
-| 3    | Sends the Roder a request from its thread's composer: add a one-line `CONTRIBUTING.md`.                                                    |
-| 4    | The issue store has an issue with `doneCriteria`, created by the Roder through `roder_command`.                                            |
-| 5    | A worker thread runs in a new worktree on `roder/issue-<n>-<hex>`, forked from origin's default branch; the primary checkout is unchanged. |
-| 6    | The worker's last message ends in a `Status: done` report, and `CONTRIBUTING.md` is in its worktree.                                       |
-| 7    | The report lands on the issue once, as an event the paused Roder holds; resuming it wakes it with an Activity update listing the event.    |
-| 8    | The Roder calls `askUser`; the answer is typed into the Roder page's **Answer and hand back** box, and the issue leaves `needs_you`.       |
-| 9    | **Fresh conversation** moves the Roder to a new thread; file versions, issues and workers are the same before and after.                   |
-| 9b   | Restarts the app on the same sandbox: worker and earlier Roder thread keep the app's titles, under the scratch project, no `worktree-…`.   |
-| 10   | The Overview, Issues, Threads and Files tabs show that state. Screenshots are cropped to the Roders page.                                  |
+| Step | What                                                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1    | Adds the scratch project through the custom picker (search, select, ⌘Enter).                                                                                       |
+| 2    | Creates the project's Roder in the dialog, then saves `INSTRUCTIONS.md` version 2 from the Files tab.                                                              |
+| 3    | Sends the Roder a request from its thread's composer: add a one-line `CONTRIBUTING.md`.                                                                            |
+| 4    | The issue store has an issue with `doneCriteria`, created by the Roder through `roder_command`.                                                                    |
+| 5    | A worker thread runs in a new worktree on `roder/issue-<n>-<hex>`, forked from origin's default branch; the primary checkout is unchanged.                         |
+| 6    | The worker's last message ends in a `Status: done` report, and `CONTRIBUTING.md` is in its worktree.                                                               |
+| 7    | The report lands on the issue once, as an event the paused Roder holds; resuming it wakes it with an Activity update listing the event.                            |
+| 8    | The Roder calls `askUser`; the answer typed into the Roder page's **Answer and hand back** box reaches the worker's thread once, and its delivery ends `answered`. |
+| 9    | **Fresh conversation** moves the Roder to a new thread; file versions, issues and workers are the same before and after.                                           |
+| 9b   | Restarts the app on the same sandbox: worker and earlier Roder thread keep the app's titles, under the scratch project, no `worktree-…`.                           |
+| 10   | The Overview, Issues, Threads and Files tabs show that state. Screenshots are cropped to the Roders page.                                                          |
 
 Model output varies, so every assertion reads state: `issues/issues.json` and `roders/` in the
 sandbox profile, the engine's thread records, and git. No assertion reads the model's wording,
@@ -57,10 +57,14 @@ worker's earlier narration without a line break.
 
 Step 7 looks for the `roder_events` tool on the Roder's thread and reports pending without it. A new
 Roder is paused and a paused Roder keeps its events, so the step resumes the Roder to see the wake,
-waits for that turn to end and pauses it again, so the later steps start from the same state. Step 8 checks that the
-issue goes back to its newest linked thread, else the Roder, as the issue service hands it back; the
-Roder may already have asked the user something during the step 7 wake. Delivering the answer to the worker's thread is slice 9 and is not
-checked yet.
+waits for that turn to end and pauses it again, so the later steps start from the same state.
+
+Step 8 first gives the issue back to the worker, as the user, if the Roder took it while handling step 7,
+so the question is tied to the worker. It checks that the answer hands the issue back to that thread,
+that the comment's `delivery` names it, that the worker's thread has the answer as exactly one user
+message, and that the delivery and the Roder's `answers` entry end `answered` once the worker's turn
+finishes. If the Roder released or stopped the worker before the question, the step instead checks
+that the answer is `held` and the issue went to the Roder, and says so in its detail.
 
 ## Isolation
 

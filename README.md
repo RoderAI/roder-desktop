@@ -22,6 +22,8 @@ Hover over a sidebar project and click Archive to hide it without deleting its c
 
 **Subagents.** Spawn parallel subagents from one thread. The Subagents panel shows what is running and what has finished, and the transcript marks each subagent's lifecycle inline.
 
+**Roders.** A Roder is a long-lived coordinator for a project. It keeps one thread, a few versioned files (its instructions, your rules, its notes, rules for its workers and a digest) and the project's issue board. It hands repository work to worker threads, each in its own git worktree and branch, reads their reports, and asks you on the issue when only you can decide. Your answer goes straight back to the thread that asked. A Roder never edits code or merges by itself, and a new one is paused until you enable it. See [`docs/roders.md`](docs/roders.md).
+
 ![The Subagents panel next to a thread](https://dl.roder.sh/desktop/product/desktop-subagents-panel.png)
 
 **Models and providers.** Choose from the catalog the local harness reports, set reasoning effort, and pick which models show up in the composer. Connect a provider by signing in (ChatGPT, SuperGrok, or Claude Code through its local CLI) or by pasting an API key.
@@ -65,22 +67,17 @@ Credential changes and arbitrary Electron preferences are not exposed through
 this tool. Executable MCP integrations require explicit approval; restart-only
 settings are reported as such.
 
-Ask, for example, "Create a Roder named Release Watcher to monitor
-this project's releases," or invoke `$roder`. The model asks for
-missing name/mission details and calls `roder_create` in the current
-workspace. A different existing workspace can be selected by `workspaceName`
-or `workspaceId`; `roder_workspaces` lists available workspaces
-(separate from issue projects). Unused optional fields may be omitted or left
-blank. An explicit provider/model pair can be supplied. No creation dialog is
-required. A multi-repository mission does not automatically configure access
-or monitoring for those repositories.
+To create a Roder from chat, ask, for example, "Create a Roder named Release
+Watcher to monitor this project's releases," or invoke `$roder`. The model asks
+only for a missing name or mission and calls `roder_create` for the current
+workspace, or one you name (`roder_workspaces` lists them). You can also create
+one from the Roders page. The `$roder` skill is built into Desktop, so it works
+in any workspace.
 
-The Roder skill is bundled into Desktop and supplied to the model in
-every chat turn, including workspaces without this repository's `.agents` files.
-New agents are persisted **paused**; creation does not enable proactive work or
-start a run. Proactive execution requires enablement and a running Desktop app.
-After updating Desktop, start a new chat to receive newly added tools: the
-embedded harness fixes a thread's external tool definitions at creation.
+New Roders are **paused**: creating one does not enable proactive work or start
+a run, and proactive work needs the Desktop app running. A thread's tools are
+fixed when it is created, so after updating Desktop start a new chat (or a
+Roder's **Fresh conversation**) to get newly added tools.
 
 ## How it fits together
 

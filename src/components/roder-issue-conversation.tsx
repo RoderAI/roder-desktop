@@ -2,7 +2,7 @@ import { ChevronRight, GitPullRequest, MessageSquare, MessageSquareMore } from "
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { handBackTarget, issueTimeline, openQuestion } from "@/lib/roder-board";
+import { answerDeliveryText, handBackTarget, issueTimeline, openQuestion } from "@/lib/roder-board";
 import { cn } from "@/lib/utils";
 import type { Issue, IssueActivity, IssueOwner } from "@/types/issues";
 import type { RoderThread } from "@/types/roder";
@@ -281,6 +281,11 @@ function EntryCard({
         {open ? <span className="ml-auto text-amber-700 dark:text-amber-500">Needs your answer</span> : null}
       </p>
       <p className="whitespace-pre-wrap text-reading font-normal">{entry.text}</p>
+      {entry.delivery ? (
+        <p className="text-sm font-normal text-muted-foreground">
+          {answerDeliveryText(entry.delivery, threadLabel(threads, entry.delivery.threadId))}
+        </p>
+      ) : null}
     </li>
   );
 }
