@@ -12,7 +12,8 @@ pnpm e2e:roders
 
 A run takes two to ten minutes per model. It opens an app window; leave it alone while it runs. The exit
 code is 0 when no step failed. The report and screenshots go to `.qa/roders-e2e/` (ignored by git):
-`report.md`, `report.json`, `app.log` and one PNG per screenshot.
+`report.md`, `report.json`, `app.log` (`app-after-restart.log` after step 9b) and one PNG per
+screenshot.
 
 | Option                          | Meaning                                                                                              |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -45,6 +46,7 @@ the model, and its workers use the Roder's model.
 | 7    | The report lands on the issue once, as an event the paused Roder holds; resuming it wakes it with an Activity update listing the event.    |
 | 8    | The Roder calls `askUser`; the answer is typed into the Roder page's **Answer and hand back** box, and the issue leaves `needs_you`.       |
 | 9    | **Fresh conversation** moves the Roder to a new thread; file versions, issues and workers are the same before and after.                   |
+| 9b   | Restarts the app on the same sandbox: worker and earlier Roder thread keep the app's titles, under the scratch project, no `worktree-…`.   |
 | 10   | The Overview, Issues, Threads and Files tabs show that state. Screenshots are cropped to the Roders page.                                  |
 
 Model output varies, so every assertion reads state: `issues/issues.json` and `roders/` in the
