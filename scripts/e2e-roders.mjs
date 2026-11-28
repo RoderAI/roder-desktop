@@ -534,12 +534,40 @@ async function expectSupervision(roder, issue, worker) {
         ),
     { timeoutMs: minutes(2), intervalMs: 2000 },
   );
+  // The report is an event; the entry's id is the event's id.
+  const eventsFile = () => readJson(userDataFile("roders", "events", `${roder.id}.json`)).events;
+  const event = await waitFor("the worker's event", () => eventsFile().find((entry) => entry.id === reported.id), {
+    timeoutMs: 30_000,
+  });
+  check(event.kind === "settled" && event.threadId === worker.threadId, `Unexpected event ${JSON.stringify(event)}`);
+  // A new Roder is paused, and a paused Roder keeps its events until it is resumed.
+  const paused = roderStore().roders.find((entry) => entry.id === roder.id).enabled === false;
+  if (paused) check(event.notified === false, "A paused Roder was woken with the event");
+  await desktop("desktop/roders/update", { id: roder.id, enabled: true });
   await waitFor(
     "the Roder's Activity update turn",
-    async () => /Activity update/.test(JSON.stringify(await history(roder.threadId))),
+    async () => new RegExp(`Activity update[^"]*${event.id}`).test(JSON.stringify(await history(roder.threadId))),
     { timeoutMs: turnTimeout, intervalMs: 3000 },
   );
-  return `report entry ${reported.id} on the issue; the Roder's thread got an Activity update`;
+  check(
+    eventsFile().find((entry) => entry.id === event.id).notified,
+    "The event was not marked delivered after the wake",
+  );
+  // Leave the Roder as the rest of the flow expects it: paused, with its wake finished.
+  await waitFor(
+    "the Roder to finish the Activity update",
+    async () => (await threadStatus(roder.threadId)) !== "running",
+    {
+      timeoutMs: turnTimeout,
+      intervalMs: 3000,
+    },
+  );
+  if (paused) await desktop("desktop/roders/update", { id: roder.id, enabled: false });
+  const reports = issueStore()
+    .issues.find((entry) => entry.id === issue.id)
+    .activity.filter((entry) => entry.id === event.id);
+  check(reports.length === 1, `The report is on the issue ${reports.length} times`);
+  return `report entry ${reported.id} on the issue, held while paused; resuming woke the Roder with one Activity update listing it`;
 }
 
 // --- Step 8 -----------------------------------------------------------------------------------

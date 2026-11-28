@@ -413,9 +413,11 @@ thread, whose id is the event id. The issue service skips an issue that
 already has that entry, and the event's `reported` flag is set only after the
 append, so a crash in between is caught up on the next tick without a second
 entry. A `failed`, `interrupted` or `needsInput` event, or a report with
-`Status: blocked` (or `Status: needs…`) on one of its first five lines,
-blocks an open issue that doesn't wait on the user and makes the Roder its
-owner. Nothing a worker reports closes an issue: `Status: done` leaves it
+`Status: blocked` (or `Status: needs…`) as its last status, blocks an open issue that doesn't wait on the user and makes the Roder its
+owner. The last `Status: done` or `Status: blocked` anywhere in the text
+counts, whether or not it starts a line: the Claude Code provider stores a
+whole turn as one message, so the status often follows the narration with no
+line break. Nothing a worker reports closes an issue: `Status: done` leaves it
 where it was, for the Roder to check.
 
 **Waking the Roder.** When a Roder is enabled, has no active run and its

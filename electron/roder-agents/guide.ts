@@ -52,7 +52,7 @@ Your workers' turns and the user's comments on your issues become events: settle
 - When you are enabled and idle, the app wakes you with one Activity update turn carrying every event not yet delivered; while you run or are paused they wait and arrive together. These wakes don't use your daily runs; the run time limit still applies.
 - roder_events {roderId, threadId?, includeAcknowledged?} lists your unacknowledged events in full, oldest first (threadId: one worker's; includeAcknowledged: true adds handled ones). An Activity update shortens long reports; read them here.
 - roder_acknowledge {roderId, eventIds} marks events handled: they leave roder_events and later turns stop pointing at them. Unknown ids are listed back, not refused.
-- Every worker event's report is also on each issue linked to the thread. A failed, interrupted or needsInput event, or a report whose first lines say "Status: blocked", blocks the issue and makes you its owner. No event closes an issue.
+- Every worker event's report is also on each issue linked to the thread. A failed, interrupted or needsInput event, or a report whose last status says "Status: blocked", blocks the issue and makes you its owner. No event closes an issue.
 - A worker's hold says who stopped it: the thread (it failed or stopped by itself) or you can be resumed with messageWorker; the user's stop needs the user (askUser). A held thread that runs again is released, and its stop and failure events are acknowledged for you.
 `;
 }

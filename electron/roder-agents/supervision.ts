@@ -16,7 +16,7 @@
 //
 // Each of these becomes one event (events.ts), whose report is appended to
 // every issue linked to the thread. A failed, interrupted or needs-input turn,
-// or a report whose first lines say `Status: blocked`, blocks the issue and
+// or a report whose last status is `Status: blocked`, blocks the issue and
 // hands it to the Roder. A settled turn never closes an issue.
 import { RODER_TURN_CONTEXT_END, RODER_TURN_CONTEXT_START } from "../../src/lib/roder-turn-message";
 import type { Issue } from "../../src/types/issues";

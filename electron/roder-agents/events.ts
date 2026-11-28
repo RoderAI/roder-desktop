@@ -30,24 +30,17 @@ export function boundedReport(text: string): string {
 }
 
 /**
- * The status a report states on one of its first five lines:
- * `Status: done`, or `Status: blocked` (also `needs…`). Free-form reports
- * carry none (Zuse `report_status`).
+ * The status a report states: its last `Status: done` or `Status: blocked`
+ * (also `Status: needs…`), wherever it sits. The Claude Code provider stores
+ * a whole turn as one message, so the status often follows the worker's
+ * narration with no line break ("…I'll create the file.Status: done").
+ * Markdown emphasis around it is allowed. Reports without one carry none.
  */
 export function reportStatus(summary: string): "done" | "blocked" | null {
-  for (const line of summary.split("\n").slice(0, 5)) {
-    const trimmed = line.trim().replace(/^[*#\s]+/, "");
-    const match = /^status:(.*)$/i.exec(trimmed);
-    if (!match) continue;
-    const value = match[1]
-      .trim()
-      .replace(/^\*+|\*+$/g, "")
-      .trim()
-      .toLowerCase();
-    if (value.startsWith("done")) return "done";
-    if (value.startsWith("blocked") || value.startsWith("needs")) return "blocked";
-  }
-  return null;
+  let status: "done" | "blocked" | null = null;
+  for (const match of summary.matchAll(/status:[\s*_]*(done|blocked|needs)/gi))
+    status = match[1].toLowerCase() === "done" ? "done" : "blocked";
+  return status;
 }
 
 type Ledger = { version: 1; events: RoderEvent[] };

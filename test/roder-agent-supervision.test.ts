@@ -312,6 +312,16 @@ test("a paused Roder keeps its events and gets them when it is resumed", async (
   expect(roderTurnMessageText(turns[0])).toContain((await s.events())[0].id);
 });
 
+test("a Claude Code report with the status run into its narration blocks the issue", async () => {
+  const s = await setup();
+  const { issue, threadId } = await s.delegated("One message");
+  await s.finish(threadId, "completed", "I tried the release script and it needs a token.Status: blocked");
+  expect(await s.issue(issue.id)).toMatchObject({ status: "blocked", owner: { type: "roder" } });
+  const done = await s.delegated("Also one message");
+  await s.finish(done.threadId, "completed", "I'll create the file.Status: done");
+  expect((await s.issue(done.issue.id)).status).toBe("in_progress");
+});
+
 test("a settled turn never closes an issue, even when it says it is done", async () => {
   const s = await setup();
   const { issue, threadId } = await s.delegated("Ship it");
@@ -511,6 +521,11 @@ test("the final report keeps at most 16,384 characters, and a status line is rea
   expect(reportStatus("Status: done\nall good")).toBe("done");
   expect(reportStatus("# Report\n\n**Status: blocked**")).toBe("blocked");
   expect(reportStatus("status: needs-decision")).toBe("blocked");
-  expect(reportStatus("1\n2\n3\n4\n5\nStatus: blocked")).toBeNull();
+  // Claude Code stores a whole turn as one message: the status follows the narration with no line break.
+  expect(reportStatus("I'll create the file.Status: done")).toBe("done");
+  expect(reportStatus("Looked into it.Status: blocked - I need the signing key")).toBe("blocked");
+  expect(reportStatus("1\n2\n3\n4\n5\n6\nStatus: blocked")).toBe("blocked");
+  // The last one wins: a report that quotes an earlier status still ends on its own.
+  expect(reportStatus("Status: blocked on CI earlier.\nFixed it.\nStatus: done")).toBe("done");
   expect(reportStatus("All done, no status line")).toBeNull();
 });
