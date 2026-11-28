@@ -107,9 +107,8 @@ The brief carries the first 16 KiB of `AGENTS.md` and the first 16 KiB of
 `INSTRUCTIONS.md`, each cut with a line that says how to read the rest, so it
 is at most 40 KiB with its fixed text. Zuse's 24 KiB `SYSTEM_PROMPT_MAX` only
 chooses between a system prompt and a turn, and a Roder's brief always rides in
-a turn. Worker threads and the `delegate` action arrive in a later slice; until
-then the brief tells the Roder to write the issue so a thread can finish it and
-to tell the user it is ready to launch from the Issues page.
+a turn. The brief tells the Roder to hand repository work to a worker thread
+with the `delegate` action (see [Workers](#workers)).
 
 **Guides** (`electron/roder-agents/guide.ts`). Five read-only reference files
 the Roder opens with `roder_files {path}` before it acts in their area:
@@ -177,8 +176,8 @@ desktop registers today, and makes it the Roder's thread. It is the page's
 **Fresh conversation** button (`desktop/roders/freshConversation`) and the
 `roder_command` action `freshConversation`.
 
-- The Roder's files, issues, run budget, limits, wakes and enabled state are
-  unchanged. Its project's `roderThreadId` moves to the new thread, so the same
+- The Roder's files, issues, run budget, limits, wakes, enabled state and
+  workers (registry, queue and outbox) are unchanged. Its project's `roderThreadId` moves to the new thread, so the same
   board follows it.
 - The old thread is appended to `previousThreadIds` and listed on the Roders
   page under **Previous conversations**. It is never changed or deleted. It is
@@ -260,6 +259,10 @@ Actions:
 | `closeIssue {issueId, outcome, note}`          | Issue service; `outcome` is merged or dropped |
 | `writeFile {path, content, expectedVersion}`   | Roder file store                              |
 | `restoreFile {path, version, expectedVersion}` | Roder file store                              |
+| `delegate {issueId, worker, model?, base?}`    | Worker registry, then the issue service       |
+| `messageWorker {threadId, text, automatic}`    | Worker outbox; bounded by `maxFollowups`      |
+| `stopWorker {threadId}`                        | Worker outbox; interrupts a running turn      |
+| `releaseWorker {threadId}`                     | Worker registry                               |
 | `setStatus {status}`                           | Roder state; a Roder can only pause itself    |
 | `freshConversation`                            | Roder state; see Fresh conversation           |
 
@@ -291,17 +294,84 @@ receipts. Commands run one at a time in the Roder service's queue.
   after it, as in Zuse's `ConflictScope`: `editIssue`, `askUser` and
   `closeIssue` depend on their issue's details (not its comments or links),
   `writeFile` and `restoreFile` on their file, and `setStatus` on the exact
-  current revision. `createIssue`, `commentIssue`, the link actions and
+  current revision. `delegate` depends on its issue. `createIssue`,
+  `commentIssue`, the link actions, the other worker actions and
   `freshConversation` never conflict. The error names the issue or file to
   re-read and the current revision. The issue is checked again inside the issue
   service's queue just before the change applies, so a person's edit that lands
   while the command runs also conflicts instead of being overwritten.
 
+## Workers
+
+A Roder does repository work through worker threads, modelled on Zuse's
+worker registry, outbox and `admit` (`crates/engine/src/zappers.rs`,
+`zappers/supervision.rs`). The code is `electron/roder-agents/workers.ts`
+(registry, outbox, queue, limits) and `worker-brief.ts` (what a worker reads).
+
+- **Delegate.** `delegate {issueId, worker: {objective}, model?, base?}` makes
+  a new git worktree on its own branch (`roder/issue-<number>-<8 hex>`) in the
+  Roder workspace's default folder, from `base`: a branch, tag or commit, by
+  default the repository's default branch at origin (`origin/HEAD`, else
+  `origin/main` or `origin/master`; that branch is fetched first, best effort;
+  a repository without an origin uses `HEAD`). The checkout is registered as a
+  workspace folder and a persisted thread starts with its `cwd` there. The
+  workspace's primary checkout is never touched. The thread is registered as a
+  worker, linked to the issue, made its owner, and the issue moves to
+  `in_progress`. `model` is `{modelProvider, model, reasoning?}`, default the
+  Roder's own. Delegate refuses closed issues, issues waiting on the user and
+  issues without `doneCriteria`, and an invalid base, before making anything.
+- **Outbox and queue.** Nothing is sent to a worker directly. Its objective
+  and later messages wait in the Roder's outbox and go out in order while
+  fewer than `maxConcurrentWorkers` (1-32, default 2) workers are running. A
+  delegate that doesn't fit is `queued` with a `queuePosition` (1 starts next)
+  and starts when a running worker goes idle (`turn/completed` for its thread,
+  or, if that notification was missed, the next 15 s tick seeing the thread
+  idle). Raising the limit starts queued workers at once. A delivery records
+  the thread's turn count before it is sent, so one interrupted by a crash is
+  checked on restart rather than sent twice. A delivery that fails three times
+  is dropped and the error kept on the worker.
+- **Follow-ups.** `messageWorker {threadId, text, automatic}` with
+  `automatic: true` counts against `maxFollowups` (0-32, default 3) and is
+  refused at the limit with "askUser before sending this thread more work". A
+  user message resets the count: `desktop/roders/workers/message`, the user
+  typing in the worker's own thread, or the Roder relaying the user's words
+  with `automatic: false`.
+- **Stop and release.** `stopWorker` cancels the worker's pending deliveries
+  and interrupts a running turn. The Roder may resume a worker it stopped; a
+  worker the user stopped (`desktop/roders/workers/stop`) refuses automatic
+  messages until the user messages it. `releaseWorker` forgets the worker: its
+  thread, worktree and issue links stay, and it no longer counts against the
+  limits or gets the worker context.
+- **Worker context.** Every worker turn gets, through `developerContext`, the
+  worker brief (its Roder, roderId and worktree; stay in scope; verify; record
+  PRs and progress with `roder_command`; leave issue status alone; never
+  merge), the Roder's `WORKERS.md`, and the issues linked to the thread. Each
+  worker must end with a report whose first line is `Status: done` or
+  `Status: blocked`. The engine applies `developerContext` only to the turn
+  that carries it and never stores it, so the whole context is sent again on
+  every worker turn: each outbox delivery, and each turn the user starts in
+  the worker's thread through the desktop. Unlike the Roder's own turns
+  (above), nothing depends on what an earlier turn was sent, and the
+  context stays out of the worker's visible messages.
+- **Worker permissions.** A worker thread may call only `roder_command`, and
+  only `commentIssue` and `linkIssuePullRequest` on issues linked to its own
+  thread. Every other action and every other Roder tool is refused. Its issue
+  changes are attributed to the worker's thread.
+- **Permission mode.** Worker turns run in the Roder's `workerPolicyMode`
+  (`bypass`, `accept_all` or `default`; default `bypass`, decision D7),
+  applied through `thread/set_mode` like every desktop turn.
+- **`issues_launch`.** Launching an issue in a Roder's project goes through the
+  same delegate path; other projects still start a plain thread.
+- **Supervision seam.** Turning worker reports into issue entries, events and
+  coordinator wakes is slice 7. It plugs in at `onTurnSettled` in
+  `createRoderWorkers`, called once a worker's turn ends and before its slot
+  goes to the next delivery.
+
 ## Persistence and recovery
 
 The host chooses a private application-data directory. It contains
 `roders.json` (versioned records with the current and previous thread ids,
-enabled state, rolling budget ledger, pending wakes, and active leases),
+enabled state, rolling budget ledger, pending wakes, active leases, workers and their outbox),
 `turns/<roder-id>.json` (what the Roder's thread was sent last) and
 `files/<roder-id>/`: `index.json` lists every version of every file and
 `<FILE>/<version>.md` holds each version's content. Writes use a same-directory temporary file followed by rename; a file
@@ -341,6 +411,13 @@ const roderAgents = createRoderAgentService({
 await roderAgents.start();
 ```
 
+Pass `startWorker` to enable delegation: the host's `roderWorkerThreadStarter`
+(`workers.ts`) makes the worktree with `DesktopWorktrees.startThreadInNewWorktree`
+and starts the thread with the desktop tools. Apply
+`roderAgents.policyModeForThread(threadId)` as the turn's permission mode when
+it is defined, and send `issues_launch` for a project with a `roderThreadId`
+to `roderAgents.launchIssue(roderThreadId, issue)` first.
+
 Route requests with a `desktop/roders/` prefix to
 `roderAgents.handleRequest(method, params)`. Forward engine notifications with
 `roderAgents.onNotification(method, params)`. Await `roderAgents.stop()` before stopping
@@ -368,25 +445,28 @@ need the same host tool dispatcher available after restart.
 
 Requests:
 
-| Suffix              | Parameters                                                                                 | Result                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `list`              | `{}`                                                                                       | `{ roders: RoderAgent[] }`                                                   |
-| `create`            | `{ name, mission, workspaceId, modelProvider?, model?, reasoning? }`                       | `RoderAgentDetail`                                                           |
-| `promote`           | `{ threadId, name, mission, workspaceId, modelProvider?, model?, reasoning? }`             | `RoderAgentDetail`                                                           |
-| `read`              | `{ id }`                                                                                   | `RoderAgentDetail`                                                           |
-| `update`            | `{ id, name?, enabled?, intervalMinutes?, eventMethods?, maxRunsPerDay?, maxRunMinutes? }` | `RoderAgentDetail`                                                           |
-| `files/list`        | `{ id }`                                                                                   | `{ files: RoderFileVersion[] }`                                              |
-| `files/read`        | `{ id, path, version? }` (`path` may be a guide)                                           | `RoderFile`, or a read-only guide                                            |
-| `files/history`     | `{ id, path }` (newest first)                                                              | `{ versions: RoderFileVersion[] }`                                           |
-| `files/write`       | `{ id, path, content, expectedVersion }`                                                   | `RoderFileVersion`                                                           |
-| `files/restore`     | `{ id, path, version, expectedVersion }`                                                   | `RoderFileVersion`                                                           |
-| `schedule`          | `{ id, at, reason }` (`at` is Unix milliseconds)                                           | `RoderAgentDetail`                                                           |
-| `cancelWake`        | `{ id, wakeId }`                                                                           | `RoderAgentDetail`                                                           |
-| `run`               | `{ id, reason? }`                                                                          | `RoderAgentDetail`                                                           |
-| `compact`           | `{ id }`                                                                                   | Native `thread/compact` result                                               |
-| `freshConversation` | `{ id }`                                                                                   | `RoderAgentDetail`                                                           |
-| `sprite/read`       | `{ id }`                                                                                   | `{ sprite: RoderAgentSprite \| null, image: RoderAgentSpriteImage \| null }` |
-| `sprite/retry`      | `{ id, provider? }` (`codex` default, or `openai`)                                         | `RoderAgentSprite`                                                           |
+| Suffix              | Parameters                                                                                                                                          | Result                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `list`              | `{}`                                                                                                                                                | `{ roders: RoderAgent[] }`                                                   |
+| `create`            | `{ name, mission, workspaceId, modelProvider?, model?, reasoning? }`                                                                                | `RoderAgentDetail`                                                           |
+| `promote`           | `{ threadId, name, mission, workspaceId, modelProvider?, model?, reasoning? }`                                                                      | `RoderAgentDetail`                                                           |
+| `read`              | `{ id }`                                                                                                                                            | `RoderAgentDetail`                                                           |
+| `update`            | `{ id, name?, enabled?, intervalMinutes?, eventMethods?, maxRunsPerDay?, maxRunMinutes?, maxConcurrentWorkers?, maxFollowups?, workerPolicyMode? }` | `RoderAgentDetail`                                                           |
+| `files/list`        | `{ id }`                                                                                                                                            | `{ files: RoderFileVersion[] }`                                              |
+| `files/read`        | `{ id, path, version? }` (`path` may be a guide)                                                                                                    | `RoderFile`, or a read-only guide                                            |
+| `files/history`     | `{ id, path }` (newest first)                                                                                                                       | `{ versions: RoderFileVersion[] }`                                           |
+| `files/write`       | `{ id, path, content, expectedVersion }`                                                                                                            | `RoderFileVersion`                                                           |
+| `files/restore`     | `{ id, path, version, expectedVersion }`                                                                                                            | `RoderFileVersion`                                                           |
+| `schedule`          | `{ id, at, reason }` (`at` is Unix milliseconds)                                                                                                    | `RoderAgentDetail`                                                           |
+| `cancelWake`        | `{ id, wakeId }`                                                                                                                                    | `RoderAgentDetail`                                                           |
+| `run`               | `{ id, reason? }`                                                                                                                                   | `RoderAgentDetail`                                                           |
+| `compact`           | `{ id }`                                                                                                                                            | Native `thread/compact` result                                               |
+| `freshConversation` | `{ id }`                                                                                                                                            | `RoderAgentDetail`                                                           |
+| `sprite/read`       | `{ id }`                                                                                                                                            | `{ sprite: RoderAgentSprite \| null, image: RoderAgentSpriteImage \| null }` |
+| `sprite/retry`      | `{ id, provider? }` (`codex` default, or `openai`)                                                                                                  | `RoderAgentSprite`                                                           |
+| `workers/message`   | `{ id, threadId, text }` (a user message: resets follow-ups)                                                                                        | `RoderAgentDetail`                                                           |
+| `workers/stop`      | `{ id, threadId }` (a user stop)                                                                                                                    | `RoderAgentDetail`                                                           |
+| `workers/release`   | `{ id, threadId }`                                                                                                                                  | `RoderAgentDetail`                                                           |
 
 `start`, `tick`, `stop`, request handlers, and notification handlers return
 promises. The service serializes state mutations, persists only changed state,

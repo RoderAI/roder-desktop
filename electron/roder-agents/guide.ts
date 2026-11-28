@@ -37,10 +37,12 @@ ${roderActions.map((action) => `- ${roderActionSignature(action)}: ${action.summ
 - issueId takes an issue's id or its number, such as 12.
 - Status values: ${issueStatuses.join(", ")}. Priority: ${issuePriorities.join(", ")}.
 - linkIssuePullRequest url: "https://github.com/owner/repo/pull/N".
+- delegate worker = {objective}: a self-contained brief (goal, relevant paths and facts, how to verify). model = {modelProvider, model, reasoning?}, default your own. base = the branch, tag or commit the worker's new branch starts from, such as origin/main; default the repository's default branch at origin.
+- messageWorker, stopWorker and releaseWorker take the worker's threadId from delegate's result. messageWorker automatic: true for your own follow-ups (limited by maxFollowups; at the limit, askUser), false only to relay the user's own words.
 - writeFile and restoreFile take one of ${roderFilePaths.join(", ")}, and expectedVersion: the file's current version from roder_files. Every file starts at version 1. Writing INSTRUCTIONS.md also sets the mission the app shows, from its first paragraph. AGENTS.md is the user's; your writes to it are refused. Paths under ${RODER_GUIDE_DIR} are read-only.
 
 ## Results and reads
-roder_command returns the new revision, the changed issue, file or status, and a one-line summary. Retrying a commandId with the same input returns the original result and changes nothing.
+roder_command returns the new revision, the changed issue, file, status or worker, and a one-line summary. A delegate result says whether the worker starts now or waits at a queue position (over maxConcurrentWorkers it starts when a running worker goes idle). Retrying a commandId with the same input returns the original result and changes nothing.
 roder_issue {roderId} reads the whole board with the current revision; roder_issue {roderId, issueId} reads one issue in full.
 roder_files {} lists your files with their versions and these guides; roder_files {path} reads one file or guide; roder_files {path, version} an older version; roder_files {path, history: true} its versions.
 `;
@@ -50,7 +52,8 @@ const LIFECYCLE = `# Issue lifecycle
 
 - Every open issue has exactly one owner: you (roder), a thread, or the user. Create an issue as soon as the next step is clear; don't wait for perfect detail. Hold an issue only when a missing decision would change the architecture or the doneCriteria.
 - Lifecycle, enforced by the app: backlog or todo (todo needs doneCriteria) → in_progress (a thread is linked and owns it) → in_review (a pull request is linked; ready means checks green, no blocking review findings, mergeable, and behaviour matches the request) → closeIssue merged (after the merge; needs a linked pull request) or closeIssue dropped (with the reason). blocked means you own it and are unblocking it. done and cancelled are reached only through closeIssue.
-- A thread works on an issue when it owns it: editIssue with owner {"type": "thread", "threadId"} links the thread. Changing an issue's status does not stop a thread, and a thread finishing its turn does not close the issue: check the work, then move the issue yourself.
+- Start work on an issue with delegate {issueId, worker: {objective}}: it makes a worker thread in its own git worktree, links the thread to the issue, makes it the owner and moves the issue to in_progress, in one command. delegate refuses a closed issue, one waiting on the user (needs_you) and one without doneCriteria. A queued worker already owns its issue; the issue stays in_progress while it waits for a slot.
+- A thread works on an issue when it owns it: editIssue with owner {"type": "thread", "threadId"} links an existing thread. Changing an issue's status does not stop a thread, and a thread finishing its turn does not close the issue: check the work, then move the issue yourself.
 - When only the user can unblock an issue, askUser on it: one question, with your recommendation. That makes them the owner and the issue needs_you. Their comment hands it back automatically: to the newest linked thread (in_progress), else to you (todo). Record their exact decision with a comment and continue. Never invent an answer, and don't leave a needs_you issue stale: remind them in your reply.
 - needs_you and a user owner come only from askUser. A doneCriteria that is set can be edited but not cleared; changing what it asks for is the user's decision.
 `;
