@@ -50,9 +50,21 @@ const readMethods = new Set([
 export type IssuesGuard = (issues: readonly Issue[]) => void;
 
 type Database = { version: 2; nextNumber: number; projects: IssueProject[]; issues: Issue[] };
+/** A worker's report for the issues linked to its thread (`IssuesService.report`). */
+export type IssueReport = {
+  /** The Roder event's id; it becomes the activity entry's id, so a report is recorded once per issue. */
+  eventId: string;
+  threadId: string;
+  text: string;
+  /** Block the issue and hand it to the Roder (a failed turn or a "Status: blocked" report). */
+  block: boolean;
+};
+
 type Options = {
   storagePath: string;
   onEvent?: (event: IssuesChangedEvent) => void;
+  /** The user commented on an issue, after it was saved. */
+  onUserComment?: (comment: { issue: Issue; project: IssueProject; entry: IssueActivity }) => void;
   launchIssue?: (issue: Issue, project: IssueProject) => Promise<{ threadId: string }>;
 };
 
@@ -206,6 +218,53 @@ export class IssuesService {
     const result = this.queue.then(() => this.execute(method, params, actor, guard));
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Append a worker's report to every open or closed issue linked to its
+   * thread, once per event: an issue that already has an entry with the
+   * event's id is left alone, so a report repeated after a restart changes
+   * nothing (as in the reference design's `issues::report`). A report never closes an issue; with
+   * `block`, an issue that is still open and doesn't wait on the user becomes
+   * blocked and goes to the Roder.
+   */
+  report(input: IssueReport): Promise<{ issues: Issue[] }> {
+    const result = this.queue.then(() => this.applyReport(input));
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async applyReport(input: IssueReport): Promise<{ issues: Issue[] }> {
+    const eventId = text(input.eventId, "eventId", true, 200);
+    const threadId = text(input.threadId, "threadId", true);
+    const body = text(input.text, "text", true, 65_536);
+    const db = await this.load();
+    const now = new Date().toISOString();
+    const changed: Issue[] = [];
+    for (const issue of db.issues) {
+      if (!issue.threadIds.includes(threadId) || issue.activity.some((entry) => entry.id === eventId)) continue;
+      const changes: IssueChange[] = [];
+      if (input.block && !terminal(issue.status) && issue.status !== "needs_you") {
+        if (issue.status !== "blocked") changes.push({ field: "status", before: issue.status, after: "blocked" });
+        if (issue.owner.type !== "roder")
+          changes.push({ field: "owner", before: ownerValue(issue.owner), after: "roder" });
+        issue.status = "blocked";
+        issue.owner = { type: "roder" };
+      }
+      issue.activity.push({
+        id: eventId,
+        createdAt: now,
+        actor: { type: "thread", threadId },
+        kind: "report",
+        text: body,
+        threadId,
+        ...(changes.length ? { changes } : {}),
+      });
+      issue.updatedAt = now;
+      changed.push(issue);
+    }
+    if (changed.length) await this.save(db);
+    return { issues: changed };
   }
 
   private async load(): Promise<Database> {
@@ -503,7 +562,21 @@ export class IssuesService {
       }
       const changes = lifecycleChanges(before, issue);
       record(issue, { kind: "comment", text: body, ...(changes.length ? { changes } : {}) });
-      return issueResult(issue);
+      const result = await issueResult(issue);
+      if (!agent && this.options.onUserComment) {
+        const project = db.projects.find((entry) => entry.id === issue.projectId);
+        try {
+          if (project)
+            this.options.onUserComment({
+              issue: structuredClone(issue),
+              project: structuredClone(project),
+              entry: structuredClone(issue.activity.at(-1)!),
+            });
+        } catch {
+          // The comment is saved; a listener's failure doesn't undo it.
+        }
+      }
+      return result;
     }
     if (method === "desktop/issues/linkPullRequest") {
       const issue = issueById();

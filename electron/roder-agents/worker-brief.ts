@@ -22,7 +22,7 @@ export function linkedIssue(issue: Issue) {
   };
 }
 
-/** The first lines of a worker's report must say one of these (slice 7 reads them). */
+/** A worker's report must say one of these; supervision reads the last one in its final message. */
 export const RODER_WORKER_REPORT_STATUSES = ["Status: done", "Status: blocked"] as const;
 
 export function roderWorkerBrief(roder: Pick<RoderAgent, "id" | "name">, worker: RoderWorker): string {
