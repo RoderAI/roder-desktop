@@ -88,8 +88,9 @@ Codex, the newest rate-limit reading in its session logs is shown instead when i
 the last live one, or when there is no live one.
 
 `RODER_DESKTOP_PLAN_LIMITS_FIXTURE` names a JSON file (`{ "claude": <body>, "codex": <body>,
-"claudePlan": "Max 20×" }`) whose bodies stand in for both providers. No login is read and
-nothing is sent. The end-to-end run uses it.
+"claudePlan": "Max 20×", "claudeStatus": 401, "codexStatus": 503 }`) whose bodies, or statuses
+when set, stand in for both providers. No login is read and nothing is sent. The file is read for
+each request, so a run can change the replies while the app is open. The end-to-end run uses it.
 
 ## Speed and storage
 
@@ -114,6 +115,8 @@ model is called. The report and screenshots go to `.qa/usage-e2e/`.
 
 `--claude-projects <dir>` and `--codex-sessions <dir>` link real log folders into the sandbox
 instead. Those screenshots show real spend: pass `--out` a folder outside the repository.
-Plan limits come from the fixture above. `--real-logins` links the real Keychain folder and
+Plan limits come from the fixture above. The run checks the windows and plans, then that a
+refresh within 30 seconds does not ask again, then (with the fixture switched to a 401 and a 503)
+that each card keeps its last reading and shows the expired-session and outage messages. `--real-logins` links the real Keychain folder and
 `~/.codex/auth.json` into the sandbox instead (links, never copies), so the page asks the
 providers for the real windows; keep those screenshots outside the repository too.
