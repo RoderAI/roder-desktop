@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import {
   AgentBackendsManager,
   findAntigravityRuntime,
   findCodexRuntime,
+  findExternalBackendRuntime,
   resolveAntigravitySetupCommand,
   resolveCodexSetupCommand,
   runtimePathExtraEnv,
@@ -42,6 +43,16 @@ afterEach(() => {
 });
 
 describe("CLI runtime discovery", () => {
+  it("finds Pi in a packaged launch's user executable directory", () => {
+    const root = makeTempDir();
+    const bin = join(root, ".local", "bin");
+    const executable = join(bin, "pi");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(executable, "#!/bin/sh\nexit 0\n");
+    chmodSync(executable, 0o755);
+    expect(findExternalBackendRuntime("pi", { env: {}, homeDir: root, platform: "linux" })).toBe(executable);
+  });
+
   it("prefers Roder's managed Antigravity runtime over agy on PATH", () => {
     const root = makeTempDir();
     const managedDir = join(root, "roder", "tools", "antigravity", "linux_amd64");
@@ -147,6 +158,50 @@ describe("Setup commands", () => {
 });
 
 describe("AgentBackendsManager", () => {
+  it("routes Pi's history, tree and retry RPCs but does not save temporary threads", async () => {
+    const client = new FakeBackendClient();
+    const storagePath = join(makeTempDir(), "backends.json");
+    const thread = { id: "pi-private", model: "local/fixture", modelProvider: "pi" };
+    client.request.mockImplementation(async (method: string) => {
+      if (method === "model/list") return { models: [{ id: "local/fixture", modelProvider: "pi" }] };
+      if (method === "thread/start") return { thread };
+      if (method === "thread/history/read") return { thread, before: "previous", hasMore: true };
+      if (method === "thread/session_entries") return { threadId: thread.id, entries: [], leafId: null };
+      if (method === "turn/start" || method === "turn/abort_retry") return { turnId: "turn" };
+      if (method === "thread/unload") return { unloaded: true };
+      throw new Error(`Unexpected Pi request ${method}`);
+    });
+    const manager = new AgentBackendsManager({
+      createClient: () => client,
+      findRuntime: () => "/bin/pi",
+      storagePath,
+    });
+    await manager.selectBackend("pi");
+    const params = { workspaceId: "local", cwd: "/project", ephemeral: true, reasoning: "medium" };
+    await manager.handleRequest("pi", "thread/start", { ...params, agentBackend: "pi" });
+    expect(client.request).toHaveBeenCalledWith("thread/start", params);
+    const history = { threadId: thread.id, before: "now" };
+    expect(manager.externalBackendForRequest("thread/history/read", history)).toBe("pi");
+    await expect(manager.handleRequest("pi", "thread/history/read", history)).resolves.toMatchObject({
+      before: "previous",
+      hasMore: true,
+      thread: { ...thread, agentBackend: "pi" },
+    });
+    expect(client.request).toHaveBeenCalledWith("thread/history/read", history);
+    const tree = { threadId: thread.id, cursor: "root" };
+    await manager.handleRequest("pi", "thread/session_entries", tree);
+    expect(client.request).toHaveBeenCalledWith("thread/session_entries", tree);
+    const turn = { threadId: thread.id, prompt: "Private prompt" };
+    await manager.handleRequest("pi", "turn/start", turn);
+    expect(client.request).toHaveBeenCalledWith("turn/start", { ...turn, policyMode: "bypass" });
+    const retry = { threadId: thread.id, expectedTurnId: "turn" };
+    await manager.handleRequest("pi", "turn/abort_retry", retry);
+    expect(client.request).toHaveBeenCalledWith("turn/abort_retry", retry);
+    expect(readFileSync(storagePath, "utf8")).not.toMatch(/pi-private|Private prompt/u);
+    await manager.handleRequest("pi", "thread/unload", { threadId: thread.id });
+    expect(manager.backendForThread(thread.id)).toBeNull();
+  });
+
   it("keeps interactive Claude threads, history and terminal commands on the Claude sidecar", async () => {
     const client = new FakeBackendClient();
     const usage = { prompt_tokens: 35, completion_tokens: 5, total_tokens: 40 };

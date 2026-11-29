@@ -82,12 +82,17 @@ function UserInputWaitCard({
   onResolve: (request: UserInputWaitRequest, answers: Record<string, string>) => Promise<void>;
 }): React.JSX.Element {
   const initialAnswers = useMemo(
-    () => Object.fromEntries(request.questions.map((question) => [question.id, question.options?.[0]?.label ?? ""])),
+    () =>
+      Object.fromEntries(
+        request.questions.map((question) => [
+          question.id,
+          question.textInput?.prefill ?? question.options?.[0]?.label ?? "",
+        ]),
+      ),
     [request.questions],
   );
   const [answers, setAnswers] = useState<Record<string, string>>(initialAnswers);
-  const canSubmit =
-    request.questions.every((question) => (answers[question.id] ?? "").trim()) || request.questions.length === 0;
+  const canSubmit = request.questions.every((question) => question.textInput || (answers[question.id] ?? "").trim());
 
   return (
     <WaitCard
@@ -133,7 +138,13 @@ function UserInputWaitCard({
                     id={`wait-input-${request.id}-${question.id}`}
                     value={answers[question.id] ?? ""}
                     disabled={request.resolving}
-                    rows={2}
+                    placeholder={question.textInput?.placeholder}
+                    rows={question.textInput ? (question.textInput.multiline ? 4 : 1) : 2}
+                    onKeyDown={(event) => {
+                      if (question.textInput && !question.textInput.multiline && event.key === "Enter") {
+                        event.preventDefault();
+                      }
+                    }}
                     onChange={(event) => setAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
                   />
                 )}
@@ -143,15 +154,22 @@ function UserInputWaitCard({
         </div>
       }
       actions={
-        <Button
-          variant="accent"
-          size="sm"
-          disabled={request.resolving || !canSubmit}
-          onClick={() => void onResolve(request, normalizedAnswers(answers))}
-        >
-          <Check className="size-4" />
-          Submit
-        </Button>
+        <>
+          {request.questions.some((question) => question.textInput) && (
+            <Button variant="ghost" size="sm" disabled={request.resolving} onClick={() => void onResolve(request, {})}>
+              Cancel
+            </Button>
+          )}
+          <Button
+            variant="accent"
+            size="sm"
+            disabled={request.resolving || !canSubmit}
+            onClick={() => void onResolve(request, normalizedAnswers(answers, request))}
+          >
+            <Check className="size-4" />
+            Submit
+          </Button>
+        </>
       }
     />
   );
@@ -230,6 +248,11 @@ function WaitCard({
   );
 }
 
-function normalizedAnswers(answers: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(answers).map(([key, value]) => [key, value.trim()]));
+function normalizedAnswers(answers: Record<string, string>, request: UserInputWaitRequest): Record<string, string> {
+  return Object.fromEntries(
+    request.questions.map((question) => {
+      const answer = answers[question.id] ?? "";
+      return [question.id, question.textInput || question.options?.length ? answer : answer.trim()];
+    }),
+  );
 }

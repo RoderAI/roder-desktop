@@ -1993,6 +1993,7 @@ async function handleRoderRequest(method: string, params: unknown): Promise<unkn
     } else if (method === "model/list" && isRecord(result)) {
       result = backends.mergeModelsList(result);
     } else if (method === "thread/list" && isRecord(result)) {
+      await backends.discoverPiThreads(params);
       result = backends.mergeThreadList(result, params);
     }
     getRemoteWorkspaceService().observeResponse(method, result);

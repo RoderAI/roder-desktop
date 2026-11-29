@@ -1,6 +1,7 @@
 import { createEmptyHistoryState, registerHistory } from "@lexical/history";
 import { ArrowDown, ArrowUp, Loader2, Mic, Network, Pencil, Plus, Square, Trash2 } from "lucide-react";
 import { AgentBackendPicker } from "@/components/agent-backend-picker";
+import { PiSessionControls } from "@/components/pi-session-controls";
 import { CloudMachinePicker, ThreadExecutionMachine } from "@/components/cloud-machine-picker";
 import { NewWorktreeCheckbox, WorktreeSetupProgress } from "@/components/new-worktree-controls";
 import { useRoderStore } from "@/stores/roder-store";
@@ -168,6 +169,9 @@ export function Composer({
 }: ComposerProps): React.JSX.Element {
   const roderAgentThread = use(RoderAgentThreadContext);
   const activeBackend = useRoderStore((state) => state.activeBackend) ?? "roder";
+  const activeThread = useRoderStore(
+    (state) => state.threadDetails[activeThreadId] ?? state.threads.find((thread) => thread.id === activeThreadId),
+  );
   const [prompt, setPrompt] = useState("");
   // Guard only, never rendered: refs avoid synchronous setState inside the drain effect.
   const drainingQueuedPromptIdRef = useRef<string | null>(null);
@@ -736,6 +740,14 @@ export function Composer({
                 )}
               </Button>
               <AgentBackendPicker disabled={busy || roderAgentThread} />
+              {activeThread && (activeThread.agentBackend === "pi" || activeThread.modelProvider === "pi") && (
+                <PiSessionControls
+                  key={activeThread.id}
+                  threadId={activeThread.id}
+                  turnId={activeThread.status.activeTurnId ?? null}
+                  busy={busy}
+                />
+              )}
               <ModelPicker
                 disabled={Boolean(activeThreadId) && activeBackend === "claude-code"}
                 models={models}

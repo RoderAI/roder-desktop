@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { useRoderStore } from "@/stores/roder-store";
 import type { AgentBackendId, AgentBackendStatus } from "@/types/roder";
 
-export const BACKEND_ORDER: readonly AgentBackendId[] = ["roder", "claude-code", "codex", "antigravity"];
+export const BACKEND_ORDER: readonly AgentBackendId[] = ["roder", "claude-code", "codex", "antigravity", "pi"];
 
 export function AgentBackendPicker({ disabled = false }: { disabled?: boolean }): React.JSX.Element {
   const activeBackend = useRoderStore((state) => state.activeBackend) ?? "roder";
@@ -133,6 +133,7 @@ export function backendDisplayName(backend: AgentBackendId): string {
   if (backend === "claude-code") return "Claude Code";
   if (backend === "codex") return "Codex";
   if (backend === "antigravity") return "Antigravity";
+  if (backend === "pi") return "Pi";
   return "Roder";
 }
 
@@ -146,6 +147,7 @@ function backendSubtitle(backend: AgentBackendId, info: AgentBackendStatus | und
   }
   if (backend === "claude-code")
     return info?.runtimeInstalled ? "Claude CLI found · click to connect" : "Install and sign in to Claude Code";
+  if (backend === "pi") return info?.runtimeInstalled ? "Pi CLI found · click to connect" : "Install and configure Pi";
   if (info?.runtimeInstalled) {
     return backend === "codex" ? "Codex CLI found · click to connect" : "agy CLI found · sign in with Google";
   }

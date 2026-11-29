@@ -96,6 +96,18 @@ roder app-server (agent harness)
 
 Protocol reference: [`docs/api.md`](docs/api.md). UI conventions: [`docs/design.md`](docs/design.md).
 
+### Pi backend
+
+Install the Pi CLI, open `pi`, and use `/login` or configure a provider in Pi.
+In Desktop, choose **Pi** in the composer backend picker or under **Settings
+→ Providers**. Desktop uses Pi's own models and credentials; Pi runs with
+your local account's permissions and applies its own workspace-trust rules.
+
+Pi chats support streaming, model and thinking selection, saved history,
+and native extension dialogs. The branch icon next to the composer opens
+Pi's session tree. During a provider retry, **Cancel retry** stops the
+retry without clearing Pi's queued input.
+
 ## Develop
 
 You need Node 24 or 25 (the packaging step checks for these), pnpm 12, and Rust 1.100.0 for the embedded harness build.

@@ -17,6 +17,8 @@ const claudeBackendStatus = {
   error: null,
 } as const;
 
+const piBackendStatus = { ...claudeBackendStatus, id: "pi", name: "Pi", description: "Pi coding agent." } as const;
+
 export function installNativeFixture(): void {
   useRoderStore.setState({ threads, workspaces: [workspace], models, hydrated: true });
 
@@ -170,6 +172,7 @@ export function installNativeFixture(): void {
           error: null,
         },
         "claude-code": { ...claudeBackendStatus, models: [] },
+        pi: { ...piBackendStatus, models: [] },
         antigravity: {
           id: "antigravity",
           name: "Antigravity",
@@ -212,6 +215,7 @@ export function installNativeFixture(): void {
           error: null,
         },
         "claude-code": { ...claudeBackendStatus, models: [] },
+        pi: { ...piBackendStatus, models: [] },
         antigravity: {
           id: "antigravity",
           name: "Antigravity",
@@ -254,6 +258,7 @@ export function installNativeFixture(): void {
           error: null,
         },
         "claude-code": { ...claudeBackendStatus, models: [] },
+        pi: { ...piBackendStatus, models: [] },
         antigravity: {
           id: "antigravity",
           name: "Antigravity",
@@ -296,6 +301,7 @@ export function installNativeFixture(): void {
           error: null,
         },
         "claude-code": { ...claudeBackendStatus, models: [] },
+        pi: { ...piBackendStatus, models: [] },
         antigravity: {
           id: "antigravity",
           name: "Antigravity",
