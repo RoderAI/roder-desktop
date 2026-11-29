@@ -91,7 +91,7 @@ function SidebarExample() {
                 mission: "Keep the docs current.",
               },
             ]}
-            threadsById={new Map(roderThreads.map((thread) => [thread.id, thread]))}
+            threadsById={new Map()}
             indicatorForThread={() => null}
             error={null}
             loading={false}

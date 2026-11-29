@@ -33,7 +33,8 @@ import {
   dropdownMenuTriggerVariants,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { modelLogoProvider, ProviderLogo } from "@/components/provider-logo";
+import { ProviderLogo } from "@/components/provider-logo";
+import { modelLogoProvider } from "@/lib/model-logo-provider";
 import { backendDisplayName } from "@/components/agent-backend-picker";
 import { reasoningEffortsFor, resolveReasoningEffort } from "@/lib/roder-models";
 import {

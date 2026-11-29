@@ -1,7 +1,8 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { modelLogoProvider, ProviderLogo } from "../src/components/provider-logo";
+import { ProviderLogo } from "../src/components/provider-logo";
+import { modelLogoProvider } from "../src/lib/model-logo-provider";
 
 function renderLogo(provider: string): string {
   return renderToStaticMarkup(React.createElement(ProviderLogo, { provider }));
