@@ -107,7 +107,9 @@ import { configureDesktopFromTool, desktopConfigInstructions, desktopConfigTool 
 import { createRoderAgentSpriteManager, createSpriteImageNormalizer } from "../roder-agents/sprites";
 import { createCodexImageGenerator } from "../roder-agents/codex-image-generator";
 import { defaultUsageLogSources, UsageService } from "../usage/usage-service";
-import type { UsageOverviewRequest, UsageSessionsRequest } from "../../src/types/usage";
+import type { PlanLimitsService } from "../usage/plan-limits";
+import { createPlanLimitsService } from "../usage/plan-limits-setup";
+import type { PlanLimitsRequest, UsageOverviewRequest, UsageSessionsRequest } from "../../src/types/usage";
 import { createImageGenerationCredentials, configureImageGenerationKey } from "../roder-agents/image-credentials";
 import { createOpenAiImageGenerator } from "../roder-agents/openai-image-generator";
 import type { Issue, IssueProject } from "../../src/types/issues";
@@ -509,6 +511,9 @@ ipcMain.handle("codex:cancelLogin", () => cancelCodexLogin());
 ipcMain.handle("codex:openRateLimitHelp", () => openRateLimitHelp());
 ipcMain.handle("usage:overview", (_event, request: UsageOverviewRequest) => getUsageService().overview(request ?? {}));
 ipcMain.handle("usage:sessions", (_event, request: UsageSessionsRequest) => getUsageService().sessions(request ?? {}));
+ipcMain.handle("usage:plan-limits", (_event, request: PlanLimitsRequest) =>
+  getPlanLimitsService().limits({ refresh: request?.refresh === true }),
+);
 ipcMain.handle("agentBackends:snapshot", async () => {
   const manager = getAgentBackends();
   await manager.hydrate();
@@ -1062,6 +1067,19 @@ function getUsageService(): UsageService {
     resolveProjectPaths: usageProjectPaths,
   });
   return usageService;
+}
+
+let planLimitsService: PlanLimitsService | undefined;
+
+/** Live Claude Code and Codex plan windows for Settings > Usage. See docs/usage.md. */
+function getPlanLimitsService(): PlanLimitsService {
+  planLimitsService ??= createPlanLimitsService({
+    cacheFile: join(app.getPath("userData"), "usage-cache", "plan-limits.json"),
+    env: process.env,
+    home: homedir(),
+    platform: process.platform,
+  });
+  return planLimitsService;
 }
 
 /** A workspace's folders, their worktrees, and the resolved form of each, for the usage project filter. */

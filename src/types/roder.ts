@@ -1415,6 +1415,7 @@ declare global {
       codexCancelLogin: () => Promise<CodexAccountSnapshot>;
       usageOverview: (request: import("./usage").UsageOverviewRequest) => Promise<import("./usage").UsageOverview>;
       usageSessions: (request: import("./usage").UsageSessionsRequest) => Promise<import("./usage").UsageSessionsPage>;
+      usagePlanLimits: (request: import("./usage").PlanLimitsRequest) => Promise<import("./usage").PlanLimits>;
       agentBackendsSnapshot: () => Promise<AgentBackendsSnapshot>;
       agentBackendsSelect: (backend: AgentBackendId) => Promise<AgentBackendsSnapshot>;
       agentBackendsConnect: (

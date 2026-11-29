@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UsageChart, type UsageMeasure } from "@/components/usage/usage-chart";
-import { useMountEffect } from "@/hooks/use-mount-effect";
 import {
   formatUsageCost,
   formatUsageDelta,
@@ -14,8 +13,9 @@ import {
 } from "@/lib/usage-format";
 import { cn } from "@/lib/utils";
 import { useRoderStore } from "@/stores/roder-store";
-import type { CodexAccountSnapshot, CodexRateWindow } from "@/types/roder";
 import type {
+  PlanLimitProvider,
+  PlanLimits as PlanLimitsSnapshot,
   UsageGroup,
   UsageOverview,
   UsageScope,
@@ -30,6 +30,12 @@ const updatedTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute
 const lastActiveDate = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "numeric", day: "numeric" });
 const dayTitle = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const snapshotDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+const resetDate = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
 /** Settings > Usage: local token usage and estimated API cost across projects and agent backends. */
 export function SettingsUsagePanel(): React.JSX.Element {
@@ -141,7 +147,7 @@ export function SettingsUsagePanel(): React.JSX.Element {
             onClearDay={() => setDay(null)}
           />
           <Metrics overview={overview} />
-          <PlanLimits />
+          <PlanLimits refreshCount={refreshCount} />
           <Breakdown overview={overview} />
           <Sessions
             key={`${periodDays}:${day ?? ""}:${scopeWorkspaceId ?? ""}`}
@@ -397,72 +403,117 @@ function Metrics({ overview }: { overview: UsageOverview }): React.JSX.Element {
   );
 }
 
-function PlanLimits(): React.JSX.Element {
-  const [account, setAccount] = useState<CodexAccountSnapshot | null>(null);
-  useMountEffect(() => {
+function PlanLimits({ refreshCount }: { refreshCount: number }): React.JSX.Element {
+  // `at` is when the reading arrived: reset countdowns are worked out from it, not during render.
+  const [limits, setLimits] = useState<{ snapshot: PlanLimitsSnapshot; at: number } | null>(null);
+  const [checking, setChecking] = useState(true);
+  const painted = useRef(false);
+
+  useEffect(() => {
     let cancelled = false;
-    void window.roderDesktop
-      .codexAccount()
-      .catch(() => null)
-      .then((snapshot) => {
-        if (!cancelled) setAccount(snapshot);
-      });
+    void (async () => {
+      setChecking(true);
+      // Paint what was last read at once, then ask the providers. The main process skips a
+      // provider it asked in the last 30 seconds or that is backing off.
+      if (!painted.current) {
+        painted.current = true;
+        const saved = await window.roderDesktop.usagePlanLimits({ refresh: false }).catch(() => null);
+        if (cancelled) return;
+        if (saved) setLimits({ snapshot: saved, at: Date.now() });
+      }
+      const fresh = await window.roderDesktop.usagePlanLimits({ refresh: true }).catch(() => null);
+      if (cancelled) return;
+      if (fresh) setLimits({ snapshot: fresh, at: Date.now() });
+      setChecking(false);
+    })();
     return () => {
       cancelled = true;
     };
-  });
-  const windows = [account?.limits?.primary, account?.limits?.secondary].filter((window): window is CodexRateWindow =>
-    Boolean(window),
-  );
+  }, [refreshCount]);
 
   return (
     <Frame aria-label="Plan limits" data-usage-section="limits">
       <div className="flex items-center justify-between gap-3 px-3 py-2">
         <h2 className="text-base font-medium">Plan limits</h2>
-        <span className="text-xs text-muted-foreground">Read from local session logs</span>
+        <span className="text-xs text-muted-foreground">{checking ? "Checking…" : "From your CLI logins"}</span>
       </div>
       <div className="grid gap-1 @2xl:grid-cols-2">
-        <Card className="flex min-h-20 flex-col gap-3 p-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="text-sm font-medium">Codex</span>
-            <span className="truncate text-xs text-muted-foreground">
-              {account?.planType ? `${account.planType} plan` : "Usage limits"}
-            </span>
-          </div>
-          {windows.length ? (
-            windows.map((window) => (
-              <div key={window.label} className="flex flex-col gap-1.5">
-                <div className="flex justify-between gap-3 text-xs">
-                  <span className="text-muted-foreground">{window.label}</span>
-                  <span className="tabular-nums">
-                    {Math.round(window.remainingPercent)}% left
-                    {window.resetLabel ? <span className="text-muted-foreground"> · {window.resetLabel}</span> : null}
-                  </span>
-                </div>
-                <div className="h-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className={cn("h-full rounded-full", window.usedPercent >= 80 ? "bg-amber-400" : "bg-emerald-500")}
-                    style={{ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }}
-                  />
-                </div>
-              </div>
+        {limits
+          ? limits.snapshot.providers.map((provider) => (
+              <PlanLimitCard key={provider.id} provider={provider} now={limits.at} />
             ))
-          ) : (
-            <p className="text-xs font-normal text-muted-foreground">No rate-limit reading in recent Codex sessions.</p>
-          )}
-        </Card>
-        <Card className="flex min-h-20 flex-col gap-3 p-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <span className="text-sm font-medium">Claude Code</span>
-            <span className="text-xs text-muted-foreground">Usage limits</span>
-          </div>
-          <p className="text-xs font-normal text-muted-foreground">
-            Claude Code does not write its plan limits to its session logs, so they are not shown here.
-          </p>
-        </Card>
+          : [0, 1].map((index) => <Skeleton key={index} className="h-28 rounded-lg bg-card" />)}
       </div>
     </Frame>
   );
+}
+
+function PlanLimitCard({ provider, now }: { provider: PlanLimitProvider; now: number }): React.JSX.Element {
+  return (
+    <Card className="flex min-h-20 flex-col gap-3 p-3" data-plan-limits={provider.id}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-sm font-medium">{provider.label}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {provider.plan ? `${provider.plan} plan` : "Usage limits"}
+        </span>
+      </div>
+      {provider.windows.map((window) => (
+        <div key={window.label} className="flex flex-col gap-1.5" data-plan-limit-window={window.label}>
+          <div className="flex justify-between gap-3 text-xs">
+            <span className="text-muted-foreground">{window.label}</span>
+            <span className="tabular-nums">
+              {Math.round(window.usedPercent)}% used
+              {window.resetsAt ? (
+                <span className="text-muted-foreground"> · {resetLabel(window.resetsAt, now)}</span>
+              ) : null}
+            </span>
+          </div>
+          <div className="h-1 overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn("h-full rounded-full", window.usedPercent >= 80 ? "bg-amber-400" : "bg-emerald-500")}
+              style={{ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }}
+            />
+          </div>
+        </div>
+      ))}
+      {provider.message ? (
+        <p
+          className={cn(
+            "text-xs font-normal",
+            provider.windows.length ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300",
+          )}
+          data-plan-limits-message=""
+        >
+          {provider.message}
+        </p>
+      ) : null}
+      {provider.readAt ? (
+        <p className="mt-auto text-xs font-normal text-muted-foreground">
+          {provider.source === "log" ? "From the newest session log" : "Live"} · {readTime(provider.readAt, now)}
+        </p>
+      ) : provider.message ? null : (
+        <p className="text-xs font-normal text-muted-foreground">Not checked yet.</p>
+      )}
+    </Card>
+  );
+}
+
+function resetLabel(resetsAt: number, now: number): string {
+  const left = resetsAt - now;
+  if (left <= 0) return "reset due";
+  if (left < 24 * 60 * 60_000) {
+    const minutes = Math.ceil(left / 60_000);
+    const hours = Math.floor(minutes / 60);
+    return `resets in ${hours ? `${hours}h ` : ""}${minutes % 60}m`;
+  }
+  return `resets ${resetDate.format(new Date(resetsAt))}`;
+}
+
+function readTime(at: number, now: number): string {
+  const date = new Date(at);
+  return new Date(now).toDateString() === date.toDateString()
+    ? `updated ${updatedTime.format(date)}`
+    : `updated ${resetDate.format(date)}`;
 }
 
 const breakdowns = [
@@ -794,7 +845,8 @@ function Sources({ overview, loading }: { overview: UsageOverview; loading: bool
       </ul>
       <p>
         Usage is read from this computer only: Roder&apos;s own analytics, and the session logs Claude Code and Codex
-        write. Nothing is sent anywhere. Costs use the bundled OpenRouter price list
+        write. Usage records are never sent anywhere. Plan limits are asked from Anthropic and OpenAI with the Claude
+        Code and Codex logins on this computer. Costs use the bundled OpenRouter price list
         {priced ? ` from ${priced}` : ""}; subscriptions, tiered rates and fast-mode surcharges are not modelled.
       </p>
     </footer>

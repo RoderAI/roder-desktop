@@ -1,8 +1,8 @@
 # Usage
 
 Settings > Usage reports token usage and an estimated API cost across projects and the agent
-backends the app runs. Everything is read on this computer. Nothing is sent anywhere, and the
-logs are opened read-only.
+backends the app runs. Usage is read on this computer, the logs are opened read-only, and no
+usage record is sent anywhere. The only network requests are the two plan-limit reads below.
 
 ![The Usage page with synthetic data](assets/usage/01-usage-7d-cost.png)
 
@@ -50,8 +50,46 @@ surcharges are not modelled, and today's snapshot is applied to past usage.
 
 ## Plan limits
 
-Codex writes its rate-limit windows into its session logs; the newest reading is shown. Claude
-Code does not write its limits to disk, and the page does not ask a provider for them.
+Claude Code does not write its plan limits to disk, so the page asks each provider for them with
+the login its CLI already has, the way the CLI does itself.
+
+![Plan limits with mocked provider replies](assets/usage/07-usage-plan-limits.png)
+
+| Provider    | Request                                                                                                      | Shows                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Claude Code | `GET https://api.anthropic.com/api/oauth/usage`, `Authorization: Bearer`, `anthropic-beta: oauth-2025-04-20` | The 5-hour session and weekly windows: percent used, reset time |
+| Codex       | `GET https://chatgpt.com/backend-api/wham/usage`, `Authorization: Bearer`, `chatgpt-account-id`              | The primary and secondary windows and the live plan             |
+
+**Logins.** Claude Code's login is read in Claude Code's own order. On macOS that is the Keychain
+item `Claude Code-credentials` first (with `security find-generic-password`), suffixed with a
+hash of the folder when `CLAUDE_CONFIG_DIR` is set. `<config>/.credentials.json` is used only
+when the Keychain has nothing usable, because Claude Code leaves a stale copy of that file behind
+after it moves a login into the Keychain. Codex's login is `tokens.access_token` in
+`$CODEX_HOME/auth.json`. A token is read for each request and sent only to its own provider. It
+is never copied, saved, logged or refreshed: the CLI owns it and refreshes it when it runs.
+Redirects are refused.
+
+**Cache and backoff.** Readings are kept in `usage-cache/plan-limits.json` (windows, plan and
+times; never a token) and shown at once when the page opens. The page then asks again, but a
+provider is asked at most once every 30 seconds, and not while it is backing off:
+
+| Failure                                 | Waits                                                        | The page says                                                                                                   |
+| --------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| 401 or 403                              | 10 minutes, or until the CLI's token changes                 | Session expired — it refreshes the next time `claude` (or `codex`) runs. Open the CLI to refresh it.            |
+| Keychain denied                         | 10 minutes                                                   | A Claude Code login exists, but macOS Keychain denied access to it — approve the prompt (choose “Always Allow”) |
+| 429                                     | Retry-After, 30 seconds to 1 hour (5 minutes without one)    | Rate limited by Anthropic (or OpenAI)                                                                           |
+| 5xx                                     | Retry-After, 30 seconds to 30 minutes (1 minute without one) | Anthropic is having trouble (503)                                                                               |
+| Other status, or a body without windows | 15 minutes                                                   | Usage check failed (404), or Usage format changed                                                               |
+| Network or 8-second timeout             | 30 seconds                                                   | Couldn't reach Anthropic, or Anthropic didn't respond                                                           |
+| No login, or a Codex API key            | 10 minutes, or until a login appears                         | Sign in to Claude Code, or API keys have no plan usage                                                          |
+
+The last good reading stays on screen through later failures, with the message under it. For
+Codex, the newest rate-limit reading in its session logs is shown instead when it is newer than
+the last live one, or when there is no live one.
+
+`RODER_DESKTOP_PLAN_LIMITS_FIXTURE` names a JSON file (`{ "claude": <body>, "codex": <body>,
+"claudePlan": "Max 20×" }`) whose bodies stand in for both providers. No login is read and
+nothing is sent. The end-to-end run uses it.
 
 ## Speed and storage
 
@@ -76,3 +114,6 @@ model is called. The report and screenshots go to `.qa/usage-e2e/`.
 
 `--claude-projects <dir>` and `--codex-sessions <dir>` link real log folders into the sandbox
 instead. Those screenshots show real spend: pass `--out` a folder outside the repository.
+Plan limits come from the fixture above. `--real-logins` links the real Keychain folder and
+`~/.codex/auth.json` into the sandbox instead (links, never copies), so the page asks the
+providers for the real windows; keep those screenshots outside the repository too.

@@ -3,14 +3,19 @@
 // synthetic Claude Code and Codex session logs. No model is called. See docs/usage.md.
 //
 //   node scripts/e2e-usage.mjs [--out <dir>] [--keep-open] [--keep-temp]
-//                              [--claude-projects <dir>] [--codex-sessions <dir>]
+//                              [--claude-projects <dir>] [--codex-sessions <dir>] [--real-logins]
 //
 // The page's numbers are compared with totals this script works out itself from the logs it
 // wrote. With --claude-projects or --codex-sessions the sandbox links those log folders instead
 // (they are only read), the comparison is skipped, and the screenshots show real usage: keep
 // them out of the repository.
+//
+// Plan limits come from a fixture (no login is read and nothing is sent). With --real-logins the
+// sandbox links the real Claude Code Keychain and Codex auth.json instead, so the page asks
+// Anthropic and OpenAI for the real plan windows: those screenshots are local only too.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CdpSession, listPageTargets, sleep, waitFor } from "./lib/cdp.mjs";
 import {
@@ -32,6 +37,8 @@ const realLogs = {
   codex: args["codex-sessions"] ? resolve(args["codex-sessions"]) : null,
 };
 const synthetic = !realLogs.claude && !realLogs.codex;
+const realLogins = args["real-logins"] === true;
+const realHome = homedir();
 const page$ = "[data-usage-page]";
 const minutes = (n) => n * 60_000;
 
@@ -59,7 +66,12 @@ const logsBefore = Object.fromEntries(
     .map((dir) => [dir, snapshotDir(dir)]),
 );
 
-const sandbox = createSandbox({ authDir: null, keychainDir: null });
+const sandbox = createSandbox({
+  authDir: null,
+  keychainDir: realLogins ? join(realHome, "Library", "Keychains") : null,
+});
+if (realLogins) linkRealLogins();
+else process.env.RODER_DESKTOP_PLAN_LIMITS_FIXTURE = writePlanLimitsFixture();
 const projects = {
   scratch: sandbox.scratch,
   atlas: join(sandbox.home, "projects", "atlas-api"),
@@ -277,6 +289,48 @@ function linkRealLogs() {
     symlinkSync(target, link, "dir");
   }
   return { responses: [], files: 0 };
+}
+
+/** The logins the CLIs keep, linked (never copied) so the page reads them in place. */
+function linkRealLogins() {
+  for (const [from, to] of [
+    [join(realHome, ".codex", "auth.json"), join(sandbox.home, ".codex", "auth.json")],
+    [join(realHome, ".claude", ".credentials.json"), join(sandbox.home, ".claude", ".credentials.json")],
+  ]) {
+    if (!existsSync(from)) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    symlinkSync(from, to, "file");
+  }
+}
+
+/** Canned provider replies for the plan limits section. */
+function writePlanLimitsFixture() {
+  const now = Date.now();
+  const fixture = {
+    claudePlan: "Max 20×",
+    claude: {
+      five_hour: { utilization: 42, resets_at: new Date(now + minutes(134)).toISOString() },
+      seven_day: { utilization: 63, resets_at: new Date(now + minutes(60 * 24 * 3 + 300)).toISOString() },
+    },
+    codex: {
+      plan_type: "plus",
+      rate_limit: {
+        primary_window: {
+          used_percent: 18,
+          limit_window_seconds: 18_000,
+          reset_at: Math.round((now + minutes(200)) / 1000),
+        },
+        secondary_window: {
+          used_percent: 84,
+          limit_window_seconds: 604_800,
+          reset_at: Math.round((now + minutes(60 * 24 * 5)) / 1000),
+        },
+      },
+    },
+  };
+  const path = join(sandbox.root, "plan-limits-fixture.json");
+  writeFileSync(path, JSON.stringify(fixture));
+  return path;
 }
 
 /** The totals the page must show for a period, from the generated responses alone. */
@@ -497,6 +551,54 @@ async function run() {
       [...document.querySelectorAll("[data-usage-source-status]")].map((item) => item.textContent),
     );
     return statuses.join(" | ");
+  });
+
+  await step("Plan limits show Claude Code's and Codex's windows", async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const cards = await waitFor(
+      "the plan limit windows",
+      () =>
+        page.evaluate(() => {
+          const section = document.querySelector('[data-usage-section="limits"]');
+          if (!section || section.textContent.includes("Checking…")) return null;
+          const cards = Object.fromEntries(
+            [...section.querySelectorAll("[data-plan-limits]")].map((card) => [
+              card.dataset.planLimits,
+              {
+                plan: card.querySelector(".truncate")?.textContent.trim() ?? "",
+                windows: [...card.querySelectorAll("[data-plan-limit-window]")].map((row) =>
+                  row.textContent.trim().replace(/\s+/g, " "),
+                ),
+                message: card.querySelector("[data-plan-limits-message]")?.textContent.trim() ?? "",
+              },
+            ]),
+          );
+          return cards["claude-code"] && cards.codex ? cards : null;
+        }),
+      { timeoutMs: 30_000 },
+    );
+    await page.evaluate(() => document.querySelector('[data-usage-section="limits"]').scrollIntoView());
+    await sleep(300);
+    await shot("07-usage-plan-limits");
+    if (!realLogins) {
+      const claude = cards["claude-code"];
+      check(claude.plan === "Max 20× plan", `Claude Code's plan is "${claude.plan}"`);
+      check(
+        claude.windows[0]?.startsWith("Session42% used") && claude.windows[1]?.startsWith("Weekly63% used"),
+        `Claude Code's windows are ${JSON.stringify(claude.windows)}`,
+      );
+      check(cards.codex.plan === "Plus plan", `Codex's plan is "${cards.codex.plan}"`);
+      check(
+        cards.codex.windows[0]?.startsWith("Session18% used") && cards.codex.windows[1]?.startsWith("Weekly84% used"),
+        `Codex's windows are ${JSON.stringify(cards.codex.windows)}`,
+      );
+    }
+    return Object.entries(cards)
+      .map(
+        ([id, card]) =>
+          `${id}: ${card.plan}; ${card.windows.join(", ") || "no windows"}${card.message ? `; ${card.message}` : ""}`,
+      )
+      .join(" | ");
   });
 
   await step("Refresh picks up usage appended to a log", async () => {
