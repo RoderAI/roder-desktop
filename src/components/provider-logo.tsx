@@ -12,6 +12,17 @@ type ProviderLogoDefinition = {
   }>;
 };
 
+// Compact badge from https://pi.dev/press-kit, colored by the Desktop theme.
+const piBadge: ProviderLogoDefinition = {
+  title: "Pi",
+  viewBox: "0 0 560 560",
+  paths: [
+    { d: "M420 280H280V140H0V0H420V280Z" },
+    { d: "M560 560H420V280H560V560Z" },
+    { d: "M140 560H0V140H140V280H280V420H140V560Z" },
+  ],
+};
+
 const providerLogos: Record<string, ProviderLogoDefinition> = {
   anthropic: {
     title: "Anthropic",
@@ -211,6 +222,7 @@ function monogramFor(provider: string): string {
 }
 
 function providerLogoFor(provider: string): ProviderLogoDefinition | undefined {
+  if (provider.toLowerCase() === "pi") return piBadge;
   const normalizedProvider = provider.toLowerCase().replace(/[^a-z0-9]/g, "");
   for (const { token, logo } of providerLogoMatchers) {
     if (containsProviderToken(normalizedProvider, token)) {
