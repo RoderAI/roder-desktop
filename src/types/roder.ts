@@ -1413,6 +1413,8 @@ declare global {
       codexLogin: () => Promise<CodexAccountSnapshot>;
       codexLogout: () => Promise<CodexAccountSnapshot>;
       codexCancelLogin: () => Promise<CodexAccountSnapshot>;
+      usageOverview: (request: import("./usage").UsageOverviewRequest) => Promise<import("./usage").UsageOverview>;
+      usageSessions: (request: import("./usage").UsageSessionsRequest) => Promise<import("./usage").UsageSessionsPage>;
       agentBackendsSnapshot: () => Promise<AgentBackendsSnapshot>;
       agentBackendsSelect: (backend: AgentBackendId) => Promise<AgentBackendsSnapshot>;
       agentBackendsConnect: (

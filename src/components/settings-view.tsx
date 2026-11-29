@@ -33,6 +33,7 @@ import { ProvidersSettingsPanel } from "@/components/settings-providers-panel";
 import { SettingsCloudMachinesPanel } from "@/components/settings-cloud-machines-panel";
 import { SkillsSettingsPanel } from "@/components/settings-skills-panel";
 import { SettingsMcpPanel } from "@/components/settings-mcp-panel";
+import { SettingsUsagePanel } from "@/components/settings-usage-panel";
 import { parseTerminalThemeJson, terminalThemeForSettings, terminalThemePresets } from "@/lib/terminal-theme";
 import {
   presetsForScheme,
@@ -200,6 +201,8 @@ export function SettingsView({
             <TerminalSettingsPanel />
           ) : section === "mcp" ? (
             <SettingsMcpPanel />
+          ) : section === "usage" ? (
+            <SettingsUsagePanel />
           ) : (
             <SettingsPlaceholder section={section} />
           )}
