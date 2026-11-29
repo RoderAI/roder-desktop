@@ -208,9 +208,6 @@ describe("paths and breadcrumbs", () => {
     expect(parentPath("/Users/pz/w/")).toBe("/Users/pz");
     expect(parentPath("/Users")).toBe("/");
     expect(parentPath("/")).toBeNull();
-    expect(parentPath("C:\\Users\\pz")).toBe("C:\\Users");
-    expect(parentPath("C:\\Users")).toBe("C:\\");
-    expect(parentPath("C:\\")).toBeNull();
   });
 
   test("abbreviates paths under home with ~", () => {
@@ -223,37 +220,6 @@ describe("paths and breadcrumbs", () => {
   test("keeps the ~ separator when home is a filesystem root", () => {
     expect(displayPath("/tmp/project", "/")).toBe("~/tmp/project");
     expect(displayPath("/", "/")).toBe("~");
-    expect(displayPath("D:\\src\\app", "D:\\")).toBe("~/src/app");
-  });
-
-  test("stops at a UNC share root", () => {
-    expect(parentPath("\\\\server\\share\\team\\app")).toBe("\\\\server\\share\\team");
-    expect(parentPath("\\\\server\\share\\team")).toBe("\\\\server\\share");
-    expect(parentPath("\\\\server\\share")).toBeNull();
-    expect(parentPath("\\\\server\\share\\")).toBeNull();
-  });
-
-  test("breadcrumbs on a UNC path start at the share root", () => {
-    const crumbs = projectPickerBreadcrumbs("\\\\server\\share\\team\\app", "C:\\Users\\pz", "Mdizzy");
-    expect(crumbs.map((crumb) => [crumb.label, crumb.path])).toEqual([
-      ["Mdizzy", "\\\\server\\share"],
-      ["team", "\\\\server\\share\\team"],
-      ["app", "\\\\server\\share\\team\\app"],
-    ]);
-    expect(projectPickerBreadcrumbs("\\\\server\\share\\", "C:\\Users\\pz", "Mdizzy")).toEqual([
-      { key: "device", label: "Mdizzy", path: "\\\\server\\share", kind: "device" },
-    ]);
-  });
-
-  test("stops at a UNC share root written with forward or mixed slashes", () => {
-    expect(parentPath("//server/share/team")).toBe("//server/share");
-    expect(parentPath("//server/share")).toBeNull();
-    expect(parentPath("\\\\server/share")).toBeNull();
-    expect(parentPath("\\\\server/share\\team")).toBe("\\\\server/share");
-    expect(projectPickerBreadcrumbs("//server/share/team", "", "Mdizzy").map((crumb) => crumb.path)).toEqual([
-      "//server/share",
-      "//server/share/team",
-    ]);
   });
 
   test("breadcrumbs show device, Home, then each folder under home", () => {

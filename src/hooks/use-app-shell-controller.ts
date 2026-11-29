@@ -46,7 +46,7 @@ import {
   type RouteWorkspacePanel,
   type WorkspacePanelState,
 } from "@/lib/route-search";
-import { initialProjectPickerPath } from "@/lib/project-picker";
+import { chooseProjectFolder, initialProjectPickerPath } from "@/lib/project-picker";
 import { buildFolderOptions, buildThreadOptions, latestThreadInFolder } from "@/lib/workspace-thread-options";
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
 import { useCommandsStore } from "@/stores/commands-store";
@@ -258,14 +258,6 @@ export function useAppShellController(): AppShellController {
     },
     [setRouteSearch],
   );
-  const newProject = useCallback(() => {
-    if (projectCreating) return;
-    followBottom();
-    setProjectPickerInitialPath(
-      initialProjectPickerPath(activeWorkspaceCwd || selectedWorkspaceCwd || status.cwd, window.roderDesktop.homeDir),
-    );
-    setProjectPickerOpen(true);
-  }, [activeWorkspaceCwd, followBottom, projectCreating, selectedWorkspaceCwd, status.cwd]);
   const pickProjectFolder = useCallback((folder: string) => {
     setProjectPickerOpen(false);
     setProjectInitialFolders([folder]);
@@ -273,6 +265,20 @@ export function useAppShellController(): AppShellController {
     setCreatedProjectThread(null);
     setProjectConfigOpen(true);
   }, []);
+  const newProject = useCallback(() => {
+    if (projectCreating) return;
+    followBottom();
+    void chooseProjectFolder({
+      platform: window.roderDesktop.platform,
+      activeCwd: activeWorkspaceCwd || selectedWorkspaceCwd || status.cwd,
+      openNativeDialog: roderIpc.openWorkspaceFolder,
+      openCustomPicker: (activeCwd) => {
+        setProjectPickerInitialPath(initialProjectPickerPath(activeCwd, window.roderDesktop.homeDir));
+        setProjectPickerOpen(true);
+      },
+      onPick: pickProjectFolder,
+    });
+  }, [activeWorkspaceCwd, followBottom, pickProjectFolder, projectCreating, selectedWorkspaceCwd, status.cwd]);
   async function createConfiguredProject(params: ProjectRoderAgentConfig): Promise<void> {
     if (projectCreating) return;
     setProjectCreating(true);
