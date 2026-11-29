@@ -10,6 +10,8 @@ import type { MarkdownShellCommand, MarkdownShellResult } from "../../src/lib/ma
 import type { MacComputerUsePermission, MacComputerUsePermissions } from "../../src/lib/macos-computer-use";
 import type { Workspace } from "../../src/types/roder";
 import type {
+  PlanLimits,
+  PlanLimitsRequest,
   UsageOverview,
   UsageOverviewRequest,
   UsageSessionsPage,
@@ -209,6 +211,8 @@ const api = {
     ipcRenderer.invoke("usage:overview", request) as Promise<UsageOverview>,
   usageSessions: (request: UsageSessionsRequest) =>
     ipcRenderer.invoke("usage:sessions", request) as Promise<UsageSessionsPage>,
+  usagePlanLimits: (request: PlanLimitsRequest) =>
+    ipcRenderer.invoke("usage:plan-limits", request) as Promise<PlanLimits>,
   agentBackendsSnapshot: () => ipcRenderer.invoke("agentBackends:snapshot") as Promise<AgentBackendsSnapshot>,
   agentBackendsSelect: (backend: AgentBackendId) =>
     ipcRenderer.invoke("agentBackends:select", backend) as Promise<AgentBackendsSnapshot>,

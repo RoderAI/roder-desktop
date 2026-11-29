@@ -90,3 +90,34 @@ export type UsageSessionsPage = {
   total: number;
   nextOffset: number | null;
 };
+
+export type PlanLimitProviderId = "claude-code" | "codex";
+
+export type PlanLimitWindow = {
+  /** "Session" (5 hours), "Weekly" or "Monthly". */
+  label: string;
+  /** 0 to 100. */
+  usedPercent: number;
+  resetsAt: number | null;
+};
+
+export type PlanLimitProvider = {
+  id: PlanLimitProviderId;
+  label: string;
+  /** The subscription, for example "Max 20×" or "Plus"; null when unknown. */
+  plan: string | null;
+  windows: PlanLimitWindow[];
+  /** `live`: asked from the provider. `log`: Codex's newest session log reading. */
+  source: "live" | "log" | null;
+  /** When the windows shown were read. */
+  readAt: number | null;
+  /** Why the live reading is missing or old (an expired login, a denied Keychain, a rate limit). */
+  message: string | null;
+};
+
+export type PlanLimits = { providers: PlanLimitProvider[] };
+
+export type PlanLimitsRequest = {
+  /** Ask the providers now, unless they were asked in the last 30 seconds or are backing off. */
+  refresh?: boolean;
+};
