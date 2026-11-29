@@ -8,6 +8,19 @@ function renderLogo(provider: string): string {
   return renderToStaticMarkup(React.createElement(ProviderLogo, { provider }));
 }
 
+test("renders Pi's compact badge instead of a PI monogram", () => {
+  const html = renderLogo("pi");
+  expect(html).toContain('title="Pi"');
+  expect(html).toContain('<svg viewBox="0 0 560 560"');
+  expect(html).toContain('fill="currentColor"');
+  expect(html).not.toContain(">PI<");
+});
+
+test("does not use the Pi badge for provider IDs that merely contain pi", () => {
+  expect(renderLogo("rapidapi")).not.toContain('viewBox="0 0 560 560"');
+  expect(renderLogo("deepinfra")).not.toContain('viewBox="0 0 560 560"');
+});
+
 test("renders the Antigravity SVG brandmark instead of an AG monogram", () => {
   const html = renderLogo("antigravity");
   expect(html).toContain('title="Antigravity"');
