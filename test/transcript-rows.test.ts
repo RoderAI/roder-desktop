@@ -53,40 +53,6 @@ test("does not add a thread review-change row", () => {
   expect(rows.map((row) => row.key)).toEqual(["message:user-1"]);
 });
 
-test("adds turn review-change rows at the last row for each turn", () => {
-  const rows = buildTranscriptRows({
-    messages: [
-      createUserMessage("First turn", "turn-1", "user-1"),
-      createAssistantMessage("Answer one", "turn-1", "assistant-1"),
-      createUserMessage("Second turn", "turn-2", "user-2"),
-      createAssistantMessage("Answer two", "turn-2", "assistant-2"),
-    ],
-    turnChangeSummaries: {
-      "turn-1": changeSummary(["src/app.ts", "README.md", "package.json"]),
-      "turn-2": changeSummary(["docs/api.md"]),
-    },
-  });
-
-  expect(rows.map((row) => row.key)).toEqual([
-    "message:user-1",
-    "message:assistant-1",
-    "turn-review-changes:turn-1",
-    "message:user-2",
-    "message:assistant-2",
-    "turn-review-changes:turn-2",
-  ]);
-  expect(rows[2]).toMatchObject({
-    kind: "turnReviewChanges",
-    summary: changeSummary(["src/app.ts", "README.md", "package.json"]),
-    turnId: "turn-1",
-  });
-  expect(rows[5]).toMatchObject({
-    kind: "turnReviewChanges",
-    summary: changeSummary(["docs/api.md"]),
-    turnId: "turn-2",
-  });
-});
-
 test("appends and removes the working row without changing existing keys", () => {
   const message = createAssistantMessage("Thinking", "turn-1");
   const idleRows = buildTranscriptRows({ messages: [message] });
@@ -95,73 +61,6 @@ test("appends and removes the working row without changing existing keys", () =>
   expect(idleRows.map((row) => row.key)).toEqual(["message:assistant-1"]);
   expect(workingRows.map((row) => row.key)).toEqual(["message:assistant-1", "thread-working-indicator"]);
   expect(workingRows[1]).toMatchObject({ key: "thread-working-indicator", kind: "working" });
-});
-
-test("keeps inserted review rows visible before the stable working row", () => {
-  const message = createAssistantMessage("Thinking", "turn-1");
-  const rows = buildTranscriptRows({
-    messages: [message],
-    showWorkingIndicator: true,
-    turnChangeSummaries: {
-      "turn-1": changeSummary(["src/app.ts"]),
-    },
-  });
-
-  expect(rows.map((row) => row.key)).toEqual([
-    "message:assistant-1",
-    "turn-review-changes:turn-1",
-    "thread-working-indicator",
-  ]);
-});
-
-test("builds searchable text for review change rows", () => {
-  const rows = buildTranscriptRows({
-    messages: [createAssistantMessage("Done", "turn-1")],
-    turnChangeSummaries: {
-      "turn-1": {
-        additions: 4,
-        deletions: 2,
-        files: [
-          {
-            path: "src/app.ts",
-            status: "modified",
-            additions: 4,
-            deletions: 2,
-            source: "observed",
-          },
-        ],
-      },
-    },
-  });
-
-  expect(transcriptRowsSearchText(rows)).toContain("Edited app.ts");
-  expect(transcriptRowsSearchText(rows)).toContain("+4 -2");
-});
-
-test("omits zero review change deltas from searchable text", () => {
-  const rows = buildTranscriptRows({
-    messages: [createAssistantMessage("Done", "turn-1")],
-    turnChangeSummaries: {
-      "turn-1": {
-        additions: 0,
-        deletions: 0,
-        files: [
-          {
-            path: "src/app.ts",
-            status: "modified",
-            additions: 0,
-            deletions: 0,
-            source: "observed",
-          },
-        ],
-      },
-    },
-  });
-
-  const searchText = transcriptRowsSearchText(rows);
-
-  expect(searchText).toContain("Edited app.ts");
-  expect(searchText).not.toContain("+0 -0");
 });
 
 test("uses a stable working row for an otherwise empty transcript", () => {
@@ -328,20 +227,6 @@ function createAssistantMessage(text: string, turnId?: string, id = "assistant-1
     status: "complete",
     text,
     ...(turnId ? { turnId } : {}),
-  };
-}
-
-function changeSummary(paths: string[]) {
-  return {
-    additions: paths.length,
-    deletions: 0,
-    files: paths.map((path) => ({
-      path,
-      status: "modified" as const,
-      additions: 1,
-      deletions: 0,
-      source: "observed" as const,
-    })),
   };
 }
 

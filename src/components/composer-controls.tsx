@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { ProviderLogo } from "@/components/provider-logo";
+import { modelLogoProvider } from "@/lib/model-logo-provider";
 import { backendDisplayName } from "@/components/agent-backend-picker";
 import { reasoningEffortsFor, resolveReasoningEffort } from "@/lib/roder-models";
 import {
@@ -305,7 +306,7 @@ export function ModelPicker({
                           className={cn(dropdownMenuItemClassName, "h-9 data-[selected]:font-medium")}
                         >
                           {item.type !== "auto" ? (
-                            <ProviderLogo provider={item.model.modelProvider} />
+                            <ProviderLogo provider={modelLogoProvider(item.model)} />
                           ) : (
                             <Sparkles className="size-4 shrink-0 text-muted-foreground" />
                           )}

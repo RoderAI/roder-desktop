@@ -1125,7 +1125,13 @@ async function requestEngine(method: string, params: unknown, enrichRoderAgentCo
     const roderAgents = roderAgentService;
     params = await roderAgents.turnStartParams(params);
     try {
-      params = await applyDesktopTurnPolicy((rpcMethod, rpcParams) => roder.request(rpcMethod, rpcParams), params);
+      const threadId = isRecord(params) ? params.threadId : undefined;
+      params = await applyDesktopTurnPolicy(
+        (rpcMethod, rpcParams) => roder.request(rpcMethod, rpcParams),
+        params,
+        roderAgents.policyModeForThread(threadId),
+        { allowDefaultApprovals: roderAgents.ownsThread(threadId) },
+      );
       return await roder.request(method, params);
     } catch (error) {
       // The Roder's turn never started, so its next one carries the brief and the board again.

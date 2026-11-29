@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useShallow } from "zustand/react/shallow";
 import { Check, ChevronDown, Cloud, Folder, FolderPlus, MessageSquare } from "lucide-react";
@@ -12,7 +12,6 @@ import { NativeCommandOutput } from "@/components/native-command-output";
 import { NativeModelPicker } from "@/components/native-model-picker";
 import { IndexedTranscript as Transcript } from "@/components/indexed-transcript";
 import { isRemoteRunner, isRemoteWorkspaceId, remoteRunnerLabel, type CloudMachine } from "@/lib/cloud-machines";
-import { finishedFolderTurnSummaries, finishedReviewTurnKey } from "@/lib/review-changes";
 import { emptyThreadHistoryState } from "@/lib/thread-history-state";
 import { loadTranscriptNavigationMessage } from "@/lib/transcript-navigation-loading";
 import { Separator } from "@/components/ui/separator";
@@ -58,8 +57,6 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
     newProject,
     followSignal,
     folderOptions,
-    hunkSummary,
-    openReview,
     setCanScrollTranscriptToBottom,
     setComposerAttachments,
     followBottom,
@@ -123,12 +120,8 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
       const thread =
         state.threadDetails[routeActiveThreadId] ?? state.threads.find((thread) => thread.id === routeActiveThreadId);
       return {
-        workspaceId: thread?.workspaceId,
-        rootId: thread?.rootId,
         cwd: thread?.cwd,
         remote: isRemoteRunner(thread?.runner) || isRemoteWorkspaceId(thread?.workspaceId),
-        activeTurnId: thread?.status.activeTurnId,
-        finishedTurnIds: finishedReviewTurnKey(thread?.turns),
       };
     }),
   );
@@ -141,28 +134,6 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
     desktop.runMarkdownShellCommand
       ? { cwd: reviewThread.cwd, run: desktop.runMarkdownShellCommand }
       : null;
-  const reviewWorkspace = agent.workspaces.find((workspace) => workspace.id === reviewThread.workspaceId);
-  const reviewRoot = reviewWorkspace?.roots.find(
-    (root) => root.id === (reviewThread.rootId ?? reviewWorkspace.defaultRootId),
-  );
-  const finishedReviewTurnIds = reviewThread.finishedTurnIds;
-  const reviewSummaries = useMemo(
-    () =>
-      finishedFolderTurnSummaries(
-        hunkSummary.turnChangeSummaries,
-        new Set(finishedReviewTurnIds.split("\0")),
-        reviewThread.activeTurnId ?? "",
-        reviewThread.cwd ?? "",
-        reviewRoot?.path ?? "",
-      ),
-    [
-      hunkSummary.turnChangeSummaries,
-      finishedReviewTurnIds,
-      reviewThread.activeTurnId,
-      reviewThread.cwd,
-      reviewRoot?.path,
-    ],
-  );
   const messages = useActiveThreadMessages();
   const showWorkingIndicator = useShowWorkingIndicator(routeActiveThreadId);
   const subagentLifecycleEvents = useRoderStore(
@@ -182,9 +153,6 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
   const showScrollToBottom = showNewAgentEmptyState ? false : canScrollTranscriptToBottom;
   const composerGuardStyle = {
     height: composerStackHeight + (showScrollToBottom ? composerGuardFadeHeightPx : 0),
-  };
-  const openTurnChanges = (turnId: string) => {
-    openReview("turn", turnId);
   };
 
   useEffect(() => {
@@ -316,9 +284,7 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
             showWorkingIndicator={showWorkingIndicator}
             workingStatus={claudeActivity.caption}
             subagentLifecycleEvents={subagentLifecycleEvents}
-            turnChangeSummaries={reviewSummaries}
             onCanScrollToBottomChange={setCanScrollTranscriptToBottom}
-            onReviewTurnChanges={openTurnChanges}
           />
         </MarkdownShellProvider>
       )}

@@ -51,9 +51,14 @@ test.skipIf(process.env.RODER_DESKTOP_LIVE_CLAUDE !== "1")(
       });
       const result = await vi.waitFor(() => {
         const entry = event<{ turn: RoderTurn }>("turn/completed");
-        expect(entry?.turn.status).toBe("completed");
+        expect(entry).toBeDefined();
         return entry!;
       }, wait);
+      if (result.turn.status !== "completed") {
+        const frame = (await manager.handleRequest(backend, "thread/terminal/read", identity)) as { lines: string[] };
+        const screen = frame.lines.join("\n").trim();
+        throw new Error(`Expected Claude Code to complete the turn; got ${result.turn.status}:\n${screen}`);
+      }
       expect(result.turn.usage?.total_tokens).toBeGreaterThan(0);
       expect(event<{ workingStatus: string }>("turn/progress")?.workingStatus).toContain("…");
       const idleFrame = (await manager.handleRequest(backend, "thread/terminal/read", identity)) as { lines: string[] };

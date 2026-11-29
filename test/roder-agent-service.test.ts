@@ -146,6 +146,7 @@ test("Roder chat overrides permission mode without changing ordinary threads", a
     developerContext: "Desktop context",
     input: [{ type: "text", text: "Update docs" }],
   };
+  expect(service.ownsThread(input.threadId)).toBe(true);
   expect(await service.turnStartParams(input)).toMatchObject({
     threadId: roderAgent.threadId,
     policyMode: "bypass",
@@ -153,6 +154,7 @@ test("Roder chat overrides permission mode without changing ordinary threads", a
     input: [{ type: "text", text: expect.stringMatching(/^\[Roder turn context[^]*## User message\nUpdate docs$/) }],
   });
   const ordinary = { ...input, threadId: "ordinary", policyMode: "plan" };
+  expect(service.ownsThread(ordinary.threadId)).toBe(false);
   expect(await service.turnStartParams(ordinary)).toBe(ordinary);
   expect(
     (await service.handleRequest("desktop/roders/read", {

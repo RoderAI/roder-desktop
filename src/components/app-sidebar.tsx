@@ -12,6 +12,7 @@ import {
   Store,
   ListTodo,
   MessagesSquare,
+  Computer,
   X,
 } from "lucide-react";
 import { useMountEffect } from "@/hooks/use-mount-effect";
@@ -49,6 +50,7 @@ import { visibleThreadsForGroup } from "@/lib/sidebar-thread-visibility";
 import { readArchivedSidebarProjects, setSidebarProjectArchived } from "@/lib/sidebar-project-archive";
 import { readSidebarThreadNames, renameSidebarThread } from "@/lib/sidebar-thread-names";
 import { roderWorkerProjectPaths } from "@/lib/roder-thread-titles";
+import { threadNotificationDot, type ThreadNotificationDot } from "@/lib/sidebar-thread-indicators";
 
 export function filterRoderAgents<T extends Pick<RoderAgent, "name" | "mission" | "workspaceId">>(
   agents: T[],
@@ -138,7 +140,7 @@ type AppSidebarProps = {
   roderAgentsState: ReturnType<typeof useSidebarRoderAgents>;
   threads: RoderThread[];
   activeThreadId: string;
-  activeView: "chat" | "plugins" | "threads" | "issues" | "roders";
+  activeView: "chat" | "plugins" | "threads" | "issues" | "computers" | "roders";
   hasMoreThreads: boolean;
   loadingMoreThreads: boolean;
   reserveTitlebarSpace: boolean;
@@ -181,8 +183,18 @@ export function AppSidebar({
     refresh: refreshRoderAgents,
   } = roderAgentsState;
   const subagentTracesByThread = useRoderStore((state) => state.subagentTracesByThread);
+  const pendingWaitRequestsByThread = useRoderStore((state) => state.pendingWaitRequestsByThread);
+  const unreadFinishedThreads = useRoderStore((state) => state.unreadFinishedThreads);
   const cloudMachines = useCloudMachinesStore((state) => state.machines);
   const workspaces = useRoderStore((state) => state.workspaces);
+  const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
+  const indicatorForThread = (thread: RoderThread | undefined): ThreadNotificationDot =>
+    threadNotificationDot({
+      thread,
+      pendingWaitRequestsByThread,
+      subagentTracesByThread,
+      unreadFinishedThreads,
+    });
   const ordinaryThreads = ordinarySidebarThreads(threads, roderAgents, subagentTracesByThread);
   // A Roder's workers run in worktrees of their own; list them under the Roder's project.
   const projectPaths = roderWorkerProjectPaths(ordinaryThreads, workspaces);
@@ -279,6 +291,7 @@ export function AppSidebar({
           [
             { view: "threads", to: "/threads", label: "Threads", Icon: MessagesSquare },
             { view: "issues", to: "/issues", label: "Issues", Icon: ListTodo },
+            { view: "computers", to: "/computers", label: "Computers", Icon: Computer },
           ] as const
         ).map(({ view, to, label, Icon }) => (
           <Link
@@ -305,6 +318,8 @@ export function AppSidebar({
         <div className="flex flex-col gap-4">
           <RoderAgentLinks
             roderAgents={roderAgents}
+            threadsById={threadsById}
+            indicatorForThread={indicatorForThread}
             error={roderAgentsError}
             loading={roderAgentsLoading}
             onRetry={() => void refreshRoderAgents()}
@@ -451,6 +466,7 @@ export function AppSidebar({
                           name={threadNames.get(thread.id)}
                           active={activeView === "chat" && thread.id === activeThreadId}
                           running={isThreadRunning(thread)}
+                          indicator={indicatorForThread(thread)}
                           onSelectThread={onSelectThread}
                           onRenameThread={handleThreadRename}
                           onArchiveThread={onArchiveThread}
@@ -479,6 +495,7 @@ export function AppSidebar({
                                 name={threadNames.get(thread.id)}
                                 active={activeView === "chat" && thread.id === activeThreadId}
                                 running={isThreadRunning(thread)}
+                                indicator={indicatorForThread(thread)}
                                 onSelectThread={onSelectThread}
                                 onRenameThread={handleThreadRename}
                                 onArchiveThread={onArchiveThread}
@@ -542,6 +559,7 @@ function ThreadRow({
   name,
   active,
   running,
+  indicator,
   onSelectThread,
   onRenameThread,
   onArchiveThread,
@@ -551,6 +569,7 @@ function ThreadRow({
   name?: string;
   active: boolean;
   running: boolean;
+  indicator: ThreadNotificationDot;
   onSelectThread: (threadId: string) => void;
   onRenameThread: (threadId: string, name: string) => void;
   onArchiveThread: (threadId: string) => void;
@@ -561,6 +580,15 @@ function ThreadRow({
   const renameRequested = useRef(false);
   const rowButton = useRef<HTMLButtonElement>(null);
   const archive = () => onArchiveThread(thread.id);
+  const showStatusVisual = indicator !== null || running;
+  const statusLabel =
+    indicator === "attention"
+      ? "Needs approval or answer"
+      : running
+        ? "Turn running"
+        : indicator === "finished"
+          ? "Finished, unread"
+          : undefined;
 
   return (
     <>
@@ -591,11 +619,28 @@ function ThreadRow({
             <span
               className={cn(
                 "thread-row-age absolute right-2.5 text-sm text-sidebar-muted",
-                running && "flex h-6 w-6 -translate-x-px items-center justify-end",
+                showStatusVisual && "flex h-6 w-6 -translate-x-px items-center justify-end",
               )}
-              aria-label={running ? "Turn running" : undefined}
+              aria-label={statusLabel}
+              title={indicator !== null ? statusLabel : undefined}
             >
-              {running ? <DotMatrixSpinner /> : relativeAge(thread.updatedAt)}
+              {indicator === "attention" ? (
+                <span
+                  aria-hidden="true"
+                  data-thread-dot="attention"
+                  className="size-2 rounded-full bg-orange-500 ring-2 ring-orange-500/25"
+                />
+              ) : running ? (
+                <DotMatrixSpinner />
+              ) : indicator === "finished" ? (
+                <span
+                  aria-hidden="true"
+                  data-thread-dot="finished"
+                  className="size-2 rounded-full bg-blue-500 ring-2 ring-blue-500/20"
+                />
+              ) : (
+                relativeAge(thread.updatedAt)
+              )}
             </span>
           </button>
           <Tooltip>
@@ -752,6 +797,8 @@ export function RoderNeedsYouBadge({ count }: { count: number }): React.JSX.Elem
 
 export function RoderAgentLinks({
   roderAgents,
+  threadsById,
+  indicatorForThread,
   error,
   loading,
   onRetry,
@@ -760,6 +807,8 @@ export function RoderAgentLinks({
   onSelectThread,
 }: {
   roderAgents: RoderAgent[];
+  threadsById: Map<string, RoderThread>;
+  indicatorForThread: (thread: RoderThread | undefined) => ThreadNotificationDot;
   error: string | null;
   loading: boolean;
   onRetry: () => void;
@@ -838,23 +887,59 @@ export function RoderAgentLinks({
           onClose={() => dispatchSearch({ type: "close" })}
         />
         <div className="space-y-0.5">
-          {filtered.map((roderAgent) => (
-            <SidebarRowButton
-              key={roderAgent.id}
-              className={cn(
-                "h-11 focus-visible:ring-2 focus-visible:ring-ring",
-                roderAgent.threadId === activeThreadId && "bg-sidebar-active/20 text-sidebar-active-foreground",
-              )}
-              onClick={() => onSelectThread(roderAgent.threadId, "roder")}
-            >
-              <RoderAgentAvatar id={roderAgent.id} sprite={roderAgent.sprite} />
-              <span className="min-w-0 flex-1" title={roderAgent.mission}>
-                <span className="block truncate">{roderAgent.name}</span>
-                <span className="block truncate text-sm font-normal text-sidebar-muted">{roderAgent.mission}</span>
-              </span>
-              <RoderNeedsYouBadge count={roderNeedsYouCount(roderAgent, issueProjects, issues)} />
-            </SidebarRowButton>
-          ))}
+          {filtered.map((roderAgent) => {
+            const agentThread = threadsById.get(roderAgent.threadId);
+            const running = isThreadRunning(agentThread);
+            const indicator = indicatorForThread(agentThread);
+            return (
+              <SidebarRowButton
+                key={roderAgent.id}
+                className={cn(
+                  "h-11 focus-visible:ring-2 focus-visible:ring-ring",
+                  roderAgent.threadId === activeThreadId && "bg-sidebar-active/20 text-sidebar-active-foreground",
+                )}
+                onClick={() => onSelectThread(roderAgent.threadId, "roder")}
+              >
+                <RoderAgentAvatar id={roderAgent.id} sprite={roderAgent.sprite} />
+                <span className="min-w-0 flex-1" title={roderAgent.mission}>
+                  <span className="block truncate">{roderAgent.name}</span>
+                  <span className="block truncate text-sm font-normal text-sidebar-muted">
+                    {roderAgent.mission}
+                  </span>
+                </span>
+                 <RoderNeedsYouBadge count={roderNeedsYouCount(roderAgent, issueProjects, issues)} />
+                 {indicator === "attention" ? (
+                  <span
+                    className="flex size-5 shrink-0 items-center justify-center"
+                    aria-label="Needs approval or answer"
+                    title="Needs approval or answer"
+                  >
+                    <span
+                      aria-hidden="true"
+                      data-thread-dot="attention"
+                      className="size-2 rounded-full bg-orange-500 ring-2 ring-orange-500/25"
+                    />
+                  </span>
+                ) : running ? (
+                  <span className="flex size-5 shrink-0 items-center justify-center" aria-label="Turn running">
+                    <DotMatrixSpinner />
+                  </span>
+                ) : indicator === "finished" ? (
+                  <span
+                    className="flex size-5 shrink-0 items-center justify-center"
+                    aria-label="Finished, unread"
+                    title="Finished, unread"
+                  >
+                    <span
+                      aria-hidden="true"
+                      data-thread-dot="finished"
+                      className="size-2 rounded-full bg-blue-500 ring-2 ring-blue-500/20"
+                    />
+                  </span>
+                ) : null}
+              </SidebarRowButton>
+            );
+          })}
         </div>
         {loading && !roderAgents.length ? (
           <p role="status" className="px-2.5 text-sm text-sidebar-muted">

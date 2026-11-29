@@ -91,6 +91,8 @@ function SidebarExample() {
                 mission: "Keep the docs current.",
               },
             ]}
+            threadsById={new Map()}
+            indicatorForThread={() => null}
             error={null}
             loading={false}
             onRetry={noop}
