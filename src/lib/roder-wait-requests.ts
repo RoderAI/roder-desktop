@@ -175,6 +175,15 @@ function questionsParam(value: unknown): RoderUserInputQuestion[] {
         id,
         question: text,
         options: optionsParam(question.options),
+        ...(isRecord(question.textInput)
+          ? {
+              textInput: {
+                placeholder: stringParam(question.textInput.placeholder),
+                prefill: typeof question.textInput.prefill === "string" ? question.textInput.prefill : "",
+                multiline: question.textInput.multiline === true,
+              },
+            }
+          : {}),
       },
     ];
   });

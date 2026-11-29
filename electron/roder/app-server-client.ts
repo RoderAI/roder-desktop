@@ -352,7 +352,7 @@ export class RoderAppServerClient extends EventEmitter {
         "--listen",
         "stdio://",
         ...(this.backend ? ["--backend", this.backend] : []),
-        ...(this.backend === "claude-code" ? ["--mode", DESKTOP_POLICY_MODE] : []),
+        ...(this.backend === "claude-code" || this.backend === "pi" ? ["--mode", DESKTOP_POLICY_MODE] : []),
       ],
       cwd: process.cwd(),
       label: binary,

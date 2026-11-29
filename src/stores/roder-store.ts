@@ -297,12 +297,25 @@ const initialAgentBackends: Record<AgentBackendId, AgentBackendStatus> = {
     models: [],
     error: null,
   },
+  pi: {
+    id: "pi",
+    name: "Pi",
+    description: "Pi coding agent with its own providers and extensions.",
+    state: "disconnected",
+    runtimeInstalled: false,
+    runtimePath: null,
+    connected: false,
+    modelCount: 0,
+    models: [],
+    error: null,
+  },
 };
 
 function threadBackendFor(thread: RoderThread | undefined): AgentBackendId {
   if (thread?.agentBackend) {
     return thread.agentBackend;
   }
+  if (thread?.modelProvider === "pi") return "pi";
   if (thread?.modelProvider === "antigravity") {
     return "antigravity";
   }
@@ -1417,7 +1430,7 @@ export const useRoderStore = create<RoderStore>()(
             };
             const existingDetail = threadForState(state, threadId);
             const ensuredDetail =
-              targetBackend !== "roder" && targetBackend !== "claude-code"
+              targetBackend === "codex" || targetBackend === "antigravity"
                 ? ensureTurnUserMessage(existingDetail, started.turnId, text, userImages)
                 : existingDetail;
             return {
@@ -2995,6 +3008,22 @@ function reduceNotification(state: RoderStore, notification: RoderNotification):
   );
   const waitPatch =
     pendingWaitRequestsByThread === state.pendingWaitRequestsByThread ? {} : { pendingWaitRequestsByThread };
+
+  if (notification.method === "thread/backendModelUpdated" && params.modelProvider === "pi") {
+    const { threadId, model, reasoning } = params;
+    if (typeof threadId !== "string" || typeof model !== "string" || typeof reasoning !== "string") return waitPatch;
+    if (threadBackendFor(threadForState(state, threadId)) !== "pi") return waitPatch;
+    const patch: Partial<RoderThread> = {
+      model,
+      modelProvider: "pi",
+      selectionMode: { type: "manual", provider: "pi", model, reasoning },
+    };
+    return {
+      ...waitPatch,
+      threads: patchThread(state.threads, threadId, patch),
+      threadDetails: patchThreadDetails(state.threadDetails, threadId, patch),
+    };
+  }
 
   if (notification.method === "thread/started" && isRecord(params.thread)) {
     const normalizedThread = normalizeThreadCwd(params.thread as RoderThread, state.status.cwd);

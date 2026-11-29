@@ -71,7 +71,10 @@ export function ProvidersSettingsPanel(): React.JSX.Element {
     <div className="flex flex-col gap-4">
       <AgentBackendsSection
         highlightedBackend={
-          setupProvider === "codex" || setupProvider === "antigravity" || setupProvider === "claude-code"
+          setupProvider === "codex" ||
+          setupProvider === "antigravity" ||
+          setupProvider === "claude-code" ||
+          setupProvider === "pi"
             ? setupProvider
             : null
         }
@@ -418,6 +421,12 @@ function AgentBackendCard({
             Run <code>claude auth login</code> in a terminal, then check the connection.
           </p>
         )}
+        {id === "pi" && !connected && (
+          <p className="text-sm text-muted-foreground">
+            Open <code>pi</code> and use <code>/login</code> or configure a provider. Pi runs with your local account
+            permissions.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -438,16 +447,18 @@ function AgentBackendCard({
               "Use Roder"
             )}
           </Button>
-        ) : id === "claude-code" ? (
+        ) : id === "claude-code" || id === "pi" ? (
           <>
             {connected ? (
               <>
                 <Button size="sm" variant={active ? "outline" : "default"} disabled={active || anyBusy} onClick={onUse}>
-                  {active ? "Active" : "Use Claude Code"}
+                  {active ? "Active" : `Use ${backendDisplayName(id)}`}
                 </Button>
-                <Button size="sm" variant="ghost" disabled={anyBusy} onClick={onSignOut}>
-                  Sign out
-                </Button>
+                {id === "claude-code" && (
+                  <Button size="sm" variant="ghost" disabled={anyBusy} onClick={onSignOut}>
+                    Sign out
+                  </Button>
+                )}
               </>
             ) : (
               <>
@@ -455,9 +466,13 @@ function AgentBackendCard({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => void window.roderDesktop.openExternal("https://code.claude.com/docs/en/setup")}
+                    onClick={() =>
+                      void window.roderDesktop.openExternal(
+                        id === "pi" ? "https://pi.dev/" : "https://code.claude.com/docs/en/setup",
+                      )
+                    }
                   >
-                    Install Claude Code
+                    Install {backendDisplayName(id)}
                   </Button>
                 )}
                 <Button size="sm" variant="outline" disabled={anyBusy} onClick={onCheck}>

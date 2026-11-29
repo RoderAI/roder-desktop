@@ -33,7 +33,7 @@ export async function prepareExternalBackendCatalog<T extends BackendClient>(
     };
     const models = (result?.models ?? []).filter((model) => Boolean(model?.id) && model.modelProvider === backend);
     if (models.length === 0) {
-      const label = backend === "codex" ? "Codex" : backend === "claude-code" ? "Claude Code" : "Antigravity";
+      const label = { codex: "Codex", "claude-code": "Claude Code", antigravity: "Antigravity", pi: "Pi" }[backend];
       throw new Error(`No ${label} models are available for this account.`);
     }
     return { client: candidate, models };

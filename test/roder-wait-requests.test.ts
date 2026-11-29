@@ -5,6 +5,27 @@ import {
   waitRequestsForThread,
 } from "../src/lib/roder-wait-requests";
 
+test("keeps Pi editor prefill intact, including trailing whitespace", () => {
+  const textInput = { placeholder: "", prefill: "first line  \n  second line\n", multiline: true };
+  const pending = reducePendingWaitRequests(
+    {},
+    {
+      method: "thread/userInputRequested",
+      params: {
+        threadId: "pi-thread",
+        turnId: "pi-turn",
+        requestId: "pi-editor",
+        questions: [{ id: "answer", question: "Review this text", textInput }],
+      },
+    },
+    "",
+  );
+
+  expect(waitRequestsForThread(pending, "pi-thread")).toMatchObject([
+    { kind: "userInput", questions: [{ id: "answer", textInput }] },
+  ]);
+});
+
 test("approval requests are stored by thread and removed by resolution", () => {
   const requested = reducePendingWaitRequests(
     {},

@@ -41,6 +41,7 @@ export type RoderUserInputQuestion = {
   id: string;
   question: string;
   options?: RoderQuestionOption[];
+  textInput?: { placeholder: string; prefill: string; multiline: boolean };
 };
 
 export type ApprovalRequestedNotification = {
@@ -1287,7 +1288,7 @@ export type DesignSpawnAgentsResult = {
 };
 
 export type AgentBackendId = "roder" | ExternalAgentBackendId;
-export type ExternalAgentBackendId = "codex" | "antigravity" | "claude-code";
+export type ExternalAgentBackendId = "codex" | "antigravity" | "claude-code" | "pi";
 
 export type AgentBackendStatus = {
   id: AgentBackendId;

@@ -108,8 +108,29 @@ export type AgentBackendsManagerOptions = {
   onStderr?: (backend: ExternalAgentBackendId, message: string) => void;
 };
 
-const EXTERNAL_BACKENDS: readonly ExternalAgentBackendId[] = ["codex", "antigravity", "claude-code"];
+const EXTERNAL_BACKENDS: readonly ExternalAgentBackendId[] = ["codex", "antigravity", "claude-code", "pi"];
 const LOGOUT_TIMEOUT_MS = 45_000;
+
+export function isPiThreadMethod(method: string): boolean {
+  return [
+    "commands/list",
+    "thread/automation_settings",
+    "thread/branch",
+    "thread/branch_points",
+    "thread/compact",
+    "thread/export",
+    "thread/history/read",
+    "thread/queue_modes",
+    "thread/rename",
+    "thread/session_entries",
+    "thread/set_automation_settings",
+    "thread/set_queue_modes",
+    "thread/stats",
+    "turn/abort_retry",
+    "turn/clear_queue",
+    "turn/follow_up",
+  ].includes(method);
+}
 
 const BACKEND_META: Record<AgentBackendId, { name: string; description: string }> = {
   roder: {
@@ -127,6 +148,10 @@ const BACKEND_META: Record<AgentBackendId, { name: string; description: string }
   "claude-code": {
     name: "Claude Code",
     description: "Interactive Claude Code CLI with its native tools, workflows, and subagents.",
+  },
+  pi: {
+    name: "Pi",
+    description: "Pi coding agent with its own providers, extensions, and saved sessions.",
   },
 };
 
@@ -272,6 +297,12 @@ export function findExternalBackendRuntime(
     if (override) return isRunnableFile(override, platform) ? override : null;
     return locateClaudeCli({ env, platform, homeDir: options.homeDir ?? homedir() })?.path ?? null;
   }
+  if (backend === "pi") {
+    return searchExecutableInPath(
+      (options.platform ?? process.platform) === "win32" ? ["pi.exe", "pi.cmd"] : ["pi"],
+      options,
+    );
+  }
   return backend === "codex" ? findCodexRuntime(options) : findAntigravityRuntime(options);
 }
 
@@ -404,8 +435,10 @@ export class AgentBackendsManager {
     codex: createEmptySlot(),
     antigravity: createEmptySlot(),
     "claude-code": createEmptySlot(),
+    pi: createEmptySlot(),
   };
   #threads = new Map<string, SavedExternalThread>();
+  #ephemeralThreads = new Set<string>();
   #approvalRoutes = new Map<string, ExternalAgentBackendId>();
   #userInputRoutes = new Map<string, ExternalAgentBackendId>();
   #turnIdleWaiters = new Map<string, Set<() => void>>();
@@ -520,6 +553,7 @@ export class AgentBackendsManager {
         codex: this.getBackendStatus("codex"),
         antigravity: this.getBackendStatus("antigravity"),
         "claude-code": this.getBackendStatus("claude-code"),
+        pi: this.getBackendStatus("pi"),
       },
     };
   }
@@ -738,7 +772,7 @@ export class AgentBackendsManager {
     return requestId ? (this.#userInputRoutes.get(requestId) ?? null) : null;
   }
 
-  /** Determines whether a provider/thread-creation RPC should route to an external agent backend. */
+  /** Determines whether an RPC selects an external backend or targets a native Pi feature. */
   externalBackendForRequest(method: string, params: unknown): ExternalAgentBackendId | null {
     if (isRecord(params)) {
       const explicit = parseExternalBackend(params.agentBackend);
@@ -747,6 +781,12 @@ export class AgentBackendsManager {
       }
       if (params.agentBackend === "roder") {
         return null;
+      }
+      if (
+        this.backendForThread(threadIdFromParams(params)) === "pi" &&
+        (isPiThreadMethod(method) || method === "model/select")
+      ) {
+        return "pi";
       }
       if (method === "providers/select" && normalizeId(params.provider) === "antigravity") {
         return "antigravity";
@@ -838,6 +878,23 @@ export class AgentBackendsManager {
     return { ...base, data: limit ? merged.slice(0, limit) : merged };
   }
 
+  async discoverPiThreads(params: unknown): Promise<void> {
+    const client = this.#slots.pi.client;
+    if (!client || !this.getBackendStatus("pi").connected) return;
+    if (isRecord(params) && typeof params.cursor === "string" && params.cursor.trim()) return;
+    try {
+      const result = (await client.request("thread/list", stripAgentBackendField(params))) as {
+        data?: RoderThread[];
+      };
+      for (const thread of result.data ?? []) {
+        this.#trackThread("pi", this.#enrichThread("pi", thread));
+      }
+      await this.#persist();
+    } catch {
+      // A stopped Pi sidecar must not block the rest of the thread list.
+    }
+  }
+
   async handleRequest(backend: ExternalAgentBackendId, method: string, params: unknown): Promise<unknown> {
     await this.hydrate();
 
@@ -878,12 +935,15 @@ export class AgentBackendsManager {
         ...(typeof input.cwd === "string" && input.cwd ? { cwd: input.cwd } : {}),
         ...(typeof input.workspaceId === "string" && input.workspaceId ? { workspaceId: input.workspaceId } : {}),
         ...(typeof input.rootId === "string" && input.rootId ? { rootId: input.rootId } : {}),
+        ...(backend === "pi" && typeof input.reasoning === "string" ? { reasoning: input.reasoning } : {}),
+        ...(backend === "pi" && input.ephemeral === true ? { ephemeral: true } : {}),
       };
       const result = (await client.request("thread/start", startParams)) as {
         thread?: RoderThread;
         [key: string]: unknown;
       };
       if (result?.thread?.id) {
+        if (startParams.ephemeral === true) this.#ephemeralThreads.add(result.thread.id);
         const now = Math.floor(Date.now() / 1000);
         const enriched = this.#enrichThread(backend, result.thread, {
           workspaceId: typeof input.workspaceId === "string" ? input.workspaceId : null,
@@ -900,7 +960,10 @@ export class AgentBackendsManager {
       return result;
     }
 
-    if (backend === "claude-code" && (method === "thread/history/read" || method === "thread/resume")) {
+    if (
+      (backend === "claude-code" || backend === "pi") &&
+      (method === "thread/history/read" || method === "thread/resume")
+    ) {
       const page = (await client.request(method, stripAgentBackendField(params))) as {
         thread?: RoderThread | null;
         [key: string]: unknown;
@@ -917,7 +980,7 @@ export class AgentBackendsManager {
       }
       const result = (await client.request(
         "thread/read",
-        backend === "claude-code" ? stripAgentBackendField(params) : { threadId },
+        backend === "claude-code" || backend === "pi" ? stripAgentBackendField(params) : { threadId },
       )) as {
         thread?: RoderThread | null;
         [key: string]: unknown;
@@ -1013,6 +1076,23 @@ export class AgentBackendsManager {
       return client.request(method, stripAgentBackendField(params));
     }
 
+    if (backend === "pi" && method === "thread/branch") {
+      const result = (await client.request(method, stripAgentBackendField(params))) as {
+        thread?: RoderThread;
+      };
+      if (!result.thread) return result;
+      const thread = this.#enrichThread(backend, result.thread);
+      await this.#rememberThread(backend, thread);
+      return { ...result, thread };
+    }
+
+    if (backend === "pi" && method === "thread/unload") {
+      const result = await client.request(method, stripAgentBackendField(params));
+      const threadId = threadIdFromParams(params);
+      if (threadId && this.#ephemeralThreads.delete(threadId)) this.#threads.delete(threadId);
+      return result;
+    }
+
     if (method === "thread/archive") {
       const threadId = threadIdFromParams(params);
       if (!threadId) {
@@ -1027,6 +1107,7 @@ export class AgentBackendsManager {
         }
       }
       this.#threads.delete(threadId);
+      this.#ephemeralThreads.delete(threadId);
       await this.#persist();
       return { threadId, archived: true };
     }
@@ -1123,6 +1204,11 @@ export class AgentBackendsManager {
   }
 
   async #rememberThread(backend: ExternalAgentBackendId, thread: RoderThread): Promise<void> {
+    this.#trackThread(backend, thread);
+    await this.#persist();
+  }
+
+  #trackThread(backend: ExternalAgentBackendId, thread: RoderThread): void {
     const now = Math.floor(Date.now() / 1000);
     const previous = this.#threads.get(thread.id);
     this.#threads.set(thread.id, {
@@ -1134,9 +1220,8 @@ export class AgentBackendsManager {
       preview: thread.preview || previous?.preview || "",
       model: thread.model || previous?.model || "",
       createdAt: thread.createdAt || previous?.createdAt || now,
-      updatedAt: Math.max(thread.updatedAt || 0, previous?.updatedAt || 0, now),
+      updatedAt: Math.max(thread.updatedAt || 0, previous?.updatedAt || 0) || now,
     });
-    await this.#persist();
   }
 
   #ingestSavedThread(entry: unknown, defaultBackend?: ExternalAgentBackendId): void {
@@ -1168,7 +1253,9 @@ export class AgentBackendsManager {
       await mkdir(dirname(this.#storagePath), { recursive: true });
       const payload: PersistedBackendsState = {
         activeBackend: this.#activeBackend,
-        threads: [...this.#threads.values()].sort((left, right) => right.updatedAt - left.updatedAt),
+        threads: [...this.#threads.values()]
+          .filter((thread) => !this.#ephemeralThreads.has(thread.id))
+          .sort((left, right) => right.updatedAt - left.updatedAt),
       };
       await writeFile(this.#storagePath, JSON.stringify(payload, null, 2), "utf8");
     } catch {
@@ -1368,7 +1455,7 @@ export class AgentBackendsManager {
 }
 
 function parseExternalBackend(value: unknown): ExternalAgentBackendId | null {
-  if (value === "codex" || value === "antigravity" || value === "claude-code") {
+  if (value === "codex" || value === "antigravity" || value === "claude-code" || value === "pi") {
     return value;
   }
   return null;
