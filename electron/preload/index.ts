@@ -9,6 +9,12 @@ import type {
 import type { MarkdownShellCommand, MarkdownShellResult } from "../../src/lib/markdown-shell-command";
 import type { MacComputerUsePermission, MacComputerUsePermissions } from "../../src/lib/macos-computer-use";
 import type { Workspace } from "../../src/types/roder";
+import type {
+  UsageOverview,
+  UsageOverviewRequest,
+  UsageSessionsPage,
+  UsageSessionsRequest,
+} from "../../src/types/usage";
 import type { ExtensionCatalogSnapshot } from "../extensions/catalog";
 import type { ExtensionTheme } from "../extensions/theme";
 import type {
@@ -199,6 +205,10 @@ const api = {
   codexLogin: () => ipcRenderer.invoke("codex:login") as Promise<CodexAccountSnapshot>,
   codexLogout: () => ipcRenderer.invoke("codex:logout") as Promise<CodexAccountSnapshot>,
   codexCancelLogin: () => ipcRenderer.invoke("codex:cancelLogin") as Promise<CodexAccountSnapshot>,
+  usageOverview: (request: UsageOverviewRequest) =>
+    ipcRenderer.invoke("usage:overview", request) as Promise<UsageOverview>,
+  usageSessions: (request: UsageSessionsRequest) =>
+    ipcRenderer.invoke("usage:sessions", request) as Promise<UsageSessionsPage>,
   agentBackendsSnapshot: () => ipcRenderer.invoke("agentBackends:snapshot") as Promise<AgentBackendsSnapshot>,
   agentBackendsSelect: (backend: AgentBackendId) =>
     ipcRenderer.invoke("agentBackends:select", backend) as Promise<AgentBackendsSnapshot>,

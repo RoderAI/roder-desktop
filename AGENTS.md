@@ -10,6 +10,8 @@
 - The upstream Roder source lives at `~/w/roder` for reference only; the desktop
   build never compiles from it. (The backend was historically referenced as
   `../gode`; that name is retired.)
+- The Settings > Usage page, its sources and its limits are documented in
+  `docs/usage.md`.
 - Product UI defaults and current desktop design decisions are documented in
   `docs/design.md`. Reference it before making product UI changes, especially
   when choosing typography, font weight, surfaces, hover states, radius, spacing,

@@ -10,7 +10,7 @@ import {
   shell,
   type Rectangle,
 } from "electron";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { existsSync, watch as fsWatch } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -106,6 +106,8 @@ import {
 import { configureDesktopFromTool, desktopConfigInstructions, desktopConfigTool } from "../agents/config-tool";
 import { createRoderAgentSpriteManager, createSpriteImageNormalizer } from "../roder-agents/sprites";
 import { createCodexImageGenerator } from "../roder-agents/codex-image-generator";
+import { defaultUsageLogSources, UsageService } from "../usage/usage-service";
+import type { UsageOverviewRequest, UsageSessionsRequest } from "../../src/types/usage";
 import { createImageGenerationCredentials, configureImageGenerationKey } from "../roder-agents/image-credentials";
 import { createOpenAiImageGenerator } from "../roder-agents/openai-image-generator";
 import type { Issue, IssueProject } from "../../src/types/issues";
@@ -505,6 +507,8 @@ ipcMain.handle("codex:login", () => startCodexLogin());
 ipcMain.handle("codex:logout", () => logoutCodex());
 ipcMain.handle("codex:cancelLogin", () => cancelCodexLogin());
 ipcMain.handle("codex:openRateLimitHelp", () => openRateLimitHelp());
+ipcMain.handle("usage:overview", (_event, request: UsageOverviewRequest) => getUsageService().overview(request ?? {}));
+ipcMain.handle("usage:sessions", (_event, request: UsageSessionsRequest) => getUsageService().sessions(request ?? {}));
 ipcMain.handle("agentBackends:snapshot", async () => {
   const manager = getAgentBackends();
   await manager.hydrate();
@@ -1046,6 +1050,34 @@ function getDesktopAgentTools(): DesktopAgentTools {
     `${desktopConfigInstructions}\n\nDesktop built-in skill ($roder):\n${roderAgentSkillBody}`,
   );
   return desktopAgentTools;
+}
+
+let usageService: UsageService | undefined;
+
+function getUsageService(): UsageService {
+  usageService ??= new UsageService({
+    cacheDir: join(app.getPath("userData"), "usage-cache"),
+    logSources: defaultUsageLogSources(process.env, homedir()),
+    engineRequest: (method, params) => roder.request(method, params),
+    resolveProjectPaths: usageProjectPaths,
+  });
+  return usageService;
+}
+
+/** A workspace's folders, their worktrees, and the resolved form of each, for the usage project filter. */
+async function usageProjectPaths(workspaceId: string): Promise<string[]> {
+  const result = (await roder.request("workspace/list", {})) as { workspaces: Workspace[] };
+  const roots = result.workspaces.find((entry) => entry.id === workspaceId)?.roots ?? [];
+  const worktrees = new GitWorktrees(join(app.getPath("userData"), "worktrees"));
+  const paths = new Set<string>();
+  for (const root of roots) {
+    paths.add(root.path);
+    const listed = await worktrees.list(root.path).catch(() => ({ worktrees: [] }));
+    for (const worktree of listed.worktrees) paths.add(worktree.path);
+  }
+  const resolved = await Promise.all(Array.from(paths, (path) => realpath(path).catch(() => null)));
+  for (const path of resolved) if (path) paths.add(path);
+  return [...paths];
 }
 
 let desktopWorktrees: DesktopWorktrees | undefined;
