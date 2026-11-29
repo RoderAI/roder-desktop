@@ -1430,7 +1430,7 @@ export const useRoderStore = create<RoderStore>()(
             };
             const existingDetail = threadForState(state, threadId);
             const ensuredDetail =
-              targetBackend !== "roder" && targetBackend !== "claude-code"
+              targetBackend === "codex" || targetBackend === "antigravity"
                 ? ensureTurnUserMessage(existingDetail, started.turnId, text, userImages)
                 : existingDetail;
             return {
