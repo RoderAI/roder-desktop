@@ -40,8 +40,10 @@ feature Persistent Agents; nothing from that era is migrated or aliased.
 Talking to the Roder in its thread works while it is paused. **Pause and
 interrupt** saves the paused state and interrupts an active run; the run stays
 leased until the engine confirms it ended. The run time limit is checked every
-15 seconds. Roder turns run in the engine's `bypass` permission mode, like every
-turn the desktop starts.
+15 seconds. Desktop requests Full access (`bypass`) for Roder turns. If the
+engine reports `default` for a manual chat in the Roder's own thread, Desktop
+verifies that mode before sending and normal tool approvals apply. Workers
+continue to use their configured permission modes.
 
 The allowance bounds run starts and wall-clock time, not tokens or money.
 Wakes for worker reports and the user's comments don't use it (decision D4);

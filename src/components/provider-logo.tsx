@@ -168,19 +168,6 @@ const monogramOverrides: Readonly<Record<string, string>> = {
   synthetic: "SY",
 };
 
-export function modelLogoProvider(model: {
-  id?: string;
-  name?: string;
-  displayName?: string;
-  modelProvider: string;
-}): string {
-  const haystack = `${model.id ?? ""} ${model.name ?? ""} ${model.displayName ?? ""}`;
-  if (/(?:^|[^a-z])gemini/i.test(haystack)) {
-    return "gemini";
-  }
-  return model.modelProvider;
-}
-
 export function ProviderLogo({ provider }: { provider: string }): React.JSX.Element {
   const logo = providerLogoFor(provider);
   const image = providerImageFor(provider);

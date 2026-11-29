@@ -147,37 +147,50 @@ export function ComputersPage(): React.JSX.Element {
               )}
             </section>
 
-            {sshHosts.length > 0 ? (
-              <section aria-labelledby="ssh-hosts-heading" className="flex flex-col gap-3">
-                <SectionHeading
-                  id="ssh-hosts-heading"
-                  title="SSH hosts not yet added"
-                  detail={localSsh?.configPath ? `From ${localSsh.configPath}` : undefined}
-                />
-                <ul className="divide-y divide-border rounded-xl border border-border">
-                  {sshHosts.map((host) => (
-                    <li key={host.alias} className="flex items-center gap-3 px-3 py-2">
-                      <TerminalSquare className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 truncate">
-                        {host.alias}
-                        <span className="ml-2 text-sm font-normal text-muted-foreground">
-                          {host.user ? `${host.user}@` : ""}
-                          {host.hostName}
-                          {host.port !== 22 ? `:${host.port}` : ""}
-                        </span>
-                      </span>
-                      <Button size="sm" variant="ghost" className="rounded-lg" onClick={() => setTab("manage")}>
-                        Add
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+            <UnsavedSshHosts hosts={sshHosts} configPath={localSsh?.configPath} onAdd={() => setTab("manage")} />
           </div>
         </div>
       )}
     </main>
+  );
+}
+
+function UnsavedSshHosts({
+  hosts,
+  configPath,
+  onAdd,
+}: {
+  hosts: ReturnType<typeof unsavedSshHosts>;
+  configPath?: string | null;
+  onAdd: () => void;
+}) {
+  if (hosts.length === 0) return null;
+  return (
+    <section aria-labelledby="ssh-hosts-heading" className="flex flex-col gap-3">
+      <SectionHeading
+        id="ssh-hosts-heading"
+        title="SSH hosts not yet added"
+        detail={configPath ? `From ${configPath}` : undefined}
+      />
+      <ul className="divide-y divide-border rounded-xl border border-border">
+        {hosts.map((host) => (
+          <li key={host.alias} className="flex items-center gap-3 px-3 py-2">
+            <TerminalSquare className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">
+              {host.alias}
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                {host.user ? `${host.user}@` : ""}
+                {host.hostName}
+                {host.port !== 22 ? `:${host.port}` : ""}
+              </span>
+            </span>
+            <Button size="sm" variant="ghost" className="rounded-lg" onClick={onAdd}>
+              Add
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
