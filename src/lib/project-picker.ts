@@ -270,27 +270,21 @@ export function trimTrailingSeparators(path: string): string {
   if (!trimmed) {
     return path.startsWith("/") || path.startsWith("\\") ? path.slice(0, 1) : path;
   }
-  // Keep Windows drive roots like "C:\".
-  return /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}${pathSeparator(path)}` : trimmed;
+  return trimmed;
 }
 
 /** Parent directory, or null at a filesystem root. */
 export function parentPath(path: string): string | null {
   const normalized = trimTrailingSeparators(path);
   const separator = pathSeparator(normalized);
-  const root = windowsRoot(normalized);
-  // Windows accepts both slashes, so a path under a Windows root may mix them.
-  const index = root
-    ? Math.max(normalized.lastIndexOf("\\"), normalized.lastIndexOf("/"))
-    : normalized.lastIndexOf(separator);
-  if (index === -1 || normalized === separator || normalized === root) {
+  const index = normalized.lastIndexOf(separator);
+  if (index === -1 || normalized === separator) {
     return null;
   }
   if (index === 0) {
     return separator;
   }
-  const parent = normalized.slice(0, index);
-  return /^[A-Za-z]:$/.test(parent) ? `${parent}${separator}` : parent;
+  return normalized.slice(0, index);
 }
 
 export function isSameOrInside(path: string, ancestor: string): boolean {
@@ -308,7 +302,7 @@ export function displayPath(path: string, homeDir: string): string {
   const normalized = trimTrailingSeparators(path);
   const home = homeDir ? trimTrailingSeparators(homeDir) : "";
   if (home && isSameOrInside(normalized, home)) {
-    // A root home ("/" or "C:\") ends in a separator, so the remainder has none of its own.
+    // A root home ("/") ends in a separator, so the remainder has none of its own.
     const rest = normalized.slice(home.length).replaceAll("\\", "/").replace(/^\//, "");
     return rest ? `~/${rest}` : "~";
   }
@@ -326,10 +320,9 @@ export function projectPickerBreadcrumbs(path: string, homeDir: string, deviceNa
   const normalized = trimTrailingSeparators(path);
   const separator = pathSeparator(normalized);
   const home = homeDir ? trimTrailingSeparators(homeDir) : "";
-  const fsRoot = windowsRoot(normalized) ?? separator;
-  const crumbs: ProjectPickerBreadcrumb[] = [{ key: "device", label: deviceName, path: fsRoot, kind: "device" }];
+  const crumbs: ProjectPickerBreadcrumb[] = [{ key: "device", label: deviceName, path: separator, kind: "device" }];
 
-  let base = fsRoot;
+  let base: string = separator;
   if (home && isSameOrInside(normalized, home)) {
     crumbs.push({ key: "home", label: "Home", path: home, kind: "home" });
     base = home;
@@ -347,6 +340,34 @@ export function projectPickerBreadcrumbs(path: string, homeDir: string, deviceNa
 }
 
 /**
+ * Ask for the folder of a new project. Windows uses the native folder dialog,
+ * which reaches every drive and network share; macOS and Linux use the in-app
+ * picker. Cancelling the native dialog picks nothing.
+ */
+export async function chooseProjectFolder({
+  platform,
+  activeCwd,
+  openNativeDialog,
+  openCustomPicker,
+  onPick,
+}: {
+  platform: string;
+  activeCwd: string | undefined;
+  openNativeDialog: (defaultPath?: string) => Promise<string | null>;
+  openCustomPicker: (activeCwd: string | undefined) => void;
+  onPick: (path: string) => void;
+}): Promise<void> {
+  if (platform !== "win32") {
+    openCustomPicker(activeCwd);
+    return;
+  }
+  const folder = await openNativeDialog(activeCwd);
+  if (folder) {
+    onPick(folder);
+  }
+}
+
+/**
  * Where the picker opens: the parent of the active project when it lives under
  * home (so sibling projects are one keystroke away), otherwise home.
  */
@@ -361,11 +382,6 @@ export function initialProjectPickerPath(activeCwd: string | undefined, homeDir:
 export function deviceDisplayName(hostName: string | undefined): string {
   const name = (hostName ?? "").replace(/\.local$/i, "").trim();
   return name || "This computer";
-}
-
-/** The Windows root a path sits under: a drive ("C:\") or a UNC share ("\\server\share"). */
-function windowsRoot(path: string): string | null {
-  return /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.exec(path)?.[0] ?? null;
 }
 
 function localRow(entry: ProjectPickerEntry, match: ProjectPickerMatch | null): ProjectPickerRow {
