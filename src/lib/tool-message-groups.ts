@@ -1,4 +1,5 @@
 import type { ConversationMessage } from "@/types/roder";
+import { isOrchestratorSubagentMessage } from "@/lib/orchestrator-subagents";
 import {
   compactToolGroup,
   isCommandActivityTool,
@@ -44,6 +45,12 @@ export type TranscriptMessageEntry =
       live?: boolean;
       entries: TranscriptToolEntry[];
       summary: ActivitySummary;
+    }
+  | {
+      id: string;
+      kind: "subagentGroup";
+      live?: boolean;
+      messages: ConversationMessage[];
     };
 
 export type ToolMessageGroupingOptions = {
@@ -86,7 +93,8 @@ function groupAdjacentToolMessages(messages: ConversationMessage[]): TranscriptT
   };
 
   for (const message of messages) {
-    const groupKind = message.role === "tool" ? compactToolGroup(message.toolName) : null;
+    const groupKind =
+      message.role === "tool" && !isOrchestratorSubagentMessage(message) ? compactToolGroup(message.toolName) : null;
     if (groupKind) {
       if (
         pendingGroup &&
@@ -119,7 +127,11 @@ function groupToolActivityRuns(
       return;
     }
 
-    const toolEntries = pendingEntries.filter((entry) => toolMessagesFromEntry(entry).length > 0);
+    const subagentEntries = pendingEntries.filter(isSubagentToolEntry);
+    const subagentMessages = subagentEntries.map((entry) => entry.message);
+    const toolEntries = pendingEntries.filter(
+      (entry) => !isSubagentToolEntry(entry) && toolMessagesFromEntry(entry).length > 0,
+    );
     const summary = summarizeActivity(toolEntries);
     const messages = toolEntries.flatMap(toolMessagesFromEntry);
     const live =
@@ -140,11 +152,41 @@ function groupToolActivityRuns(
             entries: live ? messages.map((message) => ({ kind: "message" as const, message })) : toolEntries,
           }
         : toolEntries[0];
-    // Keep assistant text visible; put the shared activity at the last tool's position.
+
+    const subagentLive =
+      atTail &&
+      subagentMessages.some(
+        (message) =>
+          message.toolStatus === "running" ||
+          message.status === "streaming" ||
+          Boolean(options.activeTurnId && message.turnId === options.activeTurnId),
+      );
+    const subagentGroup: TranscriptMessageEntry | undefined =
+      subagentMessages.length > 0
+        ? {
+            id: subagentLive
+              ? `live-subagent-group:${toolMessageStableId(subagentMessages[0])}`
+              : subagentGroupId(subagentMessages),
+            kind: "subagentGroup",
+            ...(subagentLive ? { live: true } : {}),
+            messages: subagentMessages,
+          }
+        : undefined;
+
+    // Keep assistant text visible; emit subagents at the first subagent position
+    // and shared ordinary tool activity at the last ordinary tool's position.
+    const firstSubagent = subagentEntries[0];
     const lastTool = toolEntries.at(-1);
     for (const entry of pendingEntries) {
-      if (toolMessagesFromEntry(entry).length === 0) grouped.push(entry);
-      else if (entry === lastTool && activity) grouped.push(activity);
+      if (isSubagentToolEntry(entry)) {
+        if (entry === firstSubagent && subagentGroup) {
+          grouped.push(subagentGroup);
+        }
+      } else if (toolMessagesFromEntry(entry).length === 0) {
+        grouped.push(entry);
+      } else if (entry === lastTool && activity) {
+        grouped.push(activity);
+      }
     }
 
     pendingEntries = [];
@@ -176,6 +218,16 @@ function activityGroupId(messages: ConversationMessage[]): string {
   const firstId = toolMessageStableId(messages[0]);
   const lastId = toolMessageStableId(messages[messages.length - 1]);
   return `activity-group:${firstId}:${lastId}`;
+}
+
+function subagentGroupId(messages: ConversationMessage[]): string {
+  const firstId = toolMessageStableId(messages[0]);
+  const lastId = toolMessageStableId(messages[messages.length - 1]);
+  return `subagent-group:${firstId}:${lastId}`;
+}
+
+function isSubagentToolEntry(entry: TranscriptToolEntry): entry is Extract<TranscriptToolEntry, { kind: "message" }> {
+  return entry.kind === "message" && isOrchestratorSubagentMessage(entry.message);
 }
 
 function toolMessageStableId(message: ConversationMessage): string {

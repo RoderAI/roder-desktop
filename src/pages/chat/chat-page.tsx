@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { openWorkspacePanelTab } from "@/lib/route-search";
 import { threadSelectionForRoute } from "@/lib/route-selection";
 import { threadTitle } from "@/lib/roder-thread";
 import { normalizeWorkspacePath, normalizedTimestamp, type FolderOption } from "@/lib/workspace-thread-options";
@@ -59,6 +60,7 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
     folderOptions,
     setCanScrollTranscriptToBottom,
     setComposerAttachments,
+    setRouteSearch,
     followBottom,
     selectNativeCommandModel,
     sendCommandInvocation,
@@ -284,6 +286,9 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
             showWorkingIndicator={showWorkingIndicator}
             workingStatus={claudeActivity.caption}
             subagentLifecycleEvents={subagentLifecycleEvents}
+            onOpenSubagentsPanel={() => {
+              void setRouteSearch((current) => openWorkspacePanelTab(current, "subagents"), { history: "replace" });
+            }}
             onCanScrollToBottomChange={setCanScrollTranscriptToBottom}
           />
         </MarkdownShellProvider>

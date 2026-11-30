@@ -1,6 +1,6 @@
 import { LayoutAlignLeftIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Check, ChevronDown, Cloud, FileDiff, Folder, MessageSquare } from "lucide-react";
+import { Bot, Check, ChevronDown, Cloud, FileDiff, Folder, MessageSquare, Network } from "lucide-react";
 import type { ActiveRemoteWorkspace } from "@/lib/cloud-machines";
 import type { RoderStatus, RoderThread, RoderThreadGoal } from "@/types/roder";
 import { Button } from "@/components/ui/button";
@@ -60,10 +60,43 @@ function ReviewChangesAction({ label, additions, deletions, onReview }: ReviewCh
   );
 }
 
+type SubagentsActionProps = {
+  total: number;
+  active: number;
+  isSwarm?: boolean;
+  onOpen: () => void;
+};
+
+function SubagentsAction({ total, active, isSwarm = false, onOpen }: SubagentsActionProps): React.JSX.Element {
+  const label = isSwarm ? "Swarm" : "Subagents";
+  const summary = active > 0 ? `${total} total, ${active} active` : `${total} total`;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="no-drag h-7 shrink-0 px-2 text-sm"
+      onClick={onOpen}
+      aria-label={`${label}: ${summary}`}
+      title={`${label} (${summary})`}
+    >
+      {isSwarm ? <Network aria-hidden="true" /> : <Bot aria-hidden="true" />}
+      <span>{label}</span>
+      <span className="rounded-md bg-muted/40 px-1.5 text-sm tabular-nums text-muted-foreground">{total}</span>
+      {active > 0 && (
+        <span className="inline-flex items-center gap-1 tabular-nums text-emerald-600">
+          <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+          <span>{active} active</span>
+        </span>
+      )}
+    </Button>
+  );
+}
+
 type TopBarProps = {
   thread?: RoderThread;
   goal?: RoderThreadGoal | null;
   reviewChanges?: ReviewChangesActionProps;
+  subagentsSummary?: SubagentsActionProps;
   threads: RoderThread[];
   folders: FolderOption[];
   activeFolderPath: string;
@@ -89,6 +122,7 @@ export function TopBar({
   thread,
   goal,
   reviewChanges,
+  subagentsSummary,
   threads,
   folders,
   activeFolderPath,
@@ -176,6 +210,7 @@ export function TopBar({
               onOpenBrowserPreview={onOpenBrowserPreview}
             />
           )}
+          {subagentsSummary && subagentsSummary.total > 0 && <SubagentsAction {...subagentsSummary} />}
           {reviewChanges && <ReviewChangesAction {...reviewChanges} />}
           {thread && status.state === "ready" && <ThreadCostPopover key={thread.id} threadId={thread.id} />}
           {(status.state === "error" || status.state === "stopped") && (
@@ -265,6 +300,7 @@ export function TopBar({
             onOpenBrowserPreview={onOpenBrowserPreview}
           />
         )}
+        {subagentsSummary && subagentsSummary.total > 0 && <SubagentsAction {...subagentsSummary} />}
         {reviewChanges && <ReviewChangesAction {...reviewChanges} />}
         {thread && status.state === "ready" && <ThreadCostPopover key={thread.id} threadId={thread.id} />}
         {(status.state === "error" || status.state === "stopped") && (

@@ -9,6 +9,7 @@ import type {
   RoderTurn,
 } from "@/types/roder";
 import { canonicalToolName, classifyDescriptiveTool, isDescriptiveToolName, isShellToolName } from "@/lib/tool-display";
+import { parseOrchestratorSubagentTool, summarizeOrchestratorSubagent } from "@/lib/orchestrator-subagents";
 import { roderTurnMessageText } from "@/lib/roder-turn-message";
 import { normalizedToolPreview, summarizeApplyPatch } from "@/lib/tool-preview";
 
@@ -703,19 +704,24 @@ function toolMessageFromItem(threadId: string, turnId: string, item: RoderItem):
   const toolStatus = toolStatusFromItem(item);
   const output = item.error ?? item.output ?? "";
   const detailOutput = rawString(item.output, item.error) ?? "";
+  const orchestratorSubagent = parseOrchestratorSubagentTool(toolName, input, detailOutput);
   const preview = normalizedToolPreview(toolName, toolPreview(toolName, input, payload));
-  const descriptive = isDescriptiveToolName(toolName) && Object.keys(input).length === 0;
+  const descriptive = !orchestratorSubagent && isDescriptiveToolName(toolName) && Object.keys(input).length === 0;
   const descriptiveCommand =
     descriptive && classifyDescriptiveTool(toolName, detailOutput) === "command"
       ? extractDescriptiveCommand(toolName)
       : undefined;
-  const summary = summarizeTool(toolName, toolStatus, input, output, payload);
-  const command = shellCommand(input, payload) ?? descriptiveCommand;
-  if (isShellToolName(toolName) && toolStatus === "running" && !command) {
+  const summary = orchestratorSubagent
+    ? summarizeOrchestratorSubagent(orchestratorSubagent, toolStatus)
+    : summarizeTool(toolName, toolStatus, input, output, payload);
+  const command = orchestratorSubagent ? undefined : (shellCommand(input, payload) ?? descriptiveCommand);
+  if (!orchestratorSubagent && isShellToolName(toolName) && toolStatus === "running" && !command) {
     return null;
   }
   const status = toolStatus === "running" ? "streaming" : toolStatus;
-  const cleanedDetailOutput = toolDetailOutput(toolName, detailOutput, descriptive || Boolean(descriptiveCommand));
+  const cleanedDetailOutput = orchestratorSubagent
+    ? detailOutput || undefined
+    : toolDetailOutput(toolName, detailOutput, descriptive || Boolean(descriptiveCommand));
 
   return {
     id: toolCallId ? `tool:${toolCallId}` : item.id,
@@ -731,8 +737,9 @@ function toolMessageFromItem(threadId: string, turnId: string, item: RoderItem):
     toolOutput: cleanedDetailOutput ?? (detailOutput || undefined),
     toolPreview: preview?.text,
     toolPreviewKind: preview?.kind,
-    toolSubject: toolSubject(toolName, input, payload, detailOutput),
+    toolSubject: toolSubject(toolName, input, payload, detailOutput) ?? orchestratorSubagent?.title,
     toolSummary: summary,
+    ...(orchestratorSubagent ? { orchestratorSubagent } : {}),
   };
 }
 
@@ -949,18 +956,48 @@ function mergeMessage(existing: ConversationMessage, incoming: ConversationMessa
     return { ...existing, ...incoming, text: incoming.text || existing.text, phase: incoming.phase || existing.phase };
   }
 
+  const orchestratorSubagent = mergedOrchestratorSubagent(existing.orchestratorSubagent, incoming.orchestratorSubagent);
+  const toolStatus = incoming.toolStatus ?? existing.toolStatus;
+  const summary = orchestratorSubagent
+    ? summarizeOrchestratorSubagent(orchestratorSubagent, toolStatus ?? "complete")
+    : preferredToolSummary(existing, incoming);
+
   return {
     ...existing,
     ...incoming,
-    text: preferredToolSummary(existing, incoming),
-    toolSummary: preferredToolSummary(existing, incoming),
+    text: summary,
+    toolSummary: summary,
     toolInput: incoming.toolInput || existing.toolInput,
     toolOutput: mergedToolOutput(existing, incoming),
     toolPreview: incoming.toolPreview || existing.toolPreview,
     toolPreviewKind: incoming.toolPreviewKind || existing.toolPreviewKind,
     toolName: mergedToolName(existing, incoming),
-    toolSubject: incoming.toolSubject || existing.toolSubject,
+    toolSubject: incoming.toolSubject || existing.toolSubject || orchestratorSubagent?.title,
     toolCallId: incoming.toolCallId || existing.toolCallId,
+    ...(orchestratorSubagent ? { orchestratorSubagent } : {}),
+  };
+}
+
+function mergedOrchestratorSubagent(
+  existing: ConversationMessage["orchestratorSubagent"],
+  incoming: ConversationMessage["orchestratorSubagent"],
+): ConversationMessage["orchestratorSubagent"] {
+  if (!existing) {
+    return incoming;
+  }
+  if (!incoming) {
+    return existing;
+  }
+  return {
+    toolKind: incoming.toolKind || existing.toolKind,
+    title: incoming.title !== "Subagent" ? incoming.title : existing.title,
+    role: incoming.role !== "subagent" ? incoming.role : existing.role,
+    prompt: incoming.prompt || existing.prompt,
+    model: incoming.model || existing.model,
+    workspace: incoming.workspace || existing.workspace,
+    recipient: incoming.recipient || existing.recipient,
+    action: incoming.action || existing.action,
+    conversationId: incoming.conversationId || existing.conversationId,
   };
 }
 
@@ -977,7 +1014,12 @@ function mergedToolName(existing: ConversationMessage, incoming: ConversationMes
 function mergedToolOutput(existing: ConversationMessage, incoming: ConversationMessage): string | undefined {
   const output = incoming.toolOutput || existing.toolOutput;
   const name = mergedToolName(existing, incoming);
-  if (!output || (!isShellToolName(name) && !isDescriptiveToolName(name))) {
+  if (
+    !output ||
+    existing.orchestratorSubagent ||
+    incoming.orchestratorSubagent ||
+    (!isShellToolName(name) && !isDescriptiveToolName(name))
+  ) {
     return output;
   }
   return stripShellHarnessMetadata(output) || undefined;

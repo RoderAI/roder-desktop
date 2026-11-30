@@ -57,6 +57,14 @@ export function subagentTraceBlurb(trace: SubagentTraceView): string {
   if (trace.errorSummary?.trim()) {
     return trace.errorSummary.trim();
   }
+  const prompt = compactTraceBlurb(trace.prompt);
+  if (prompt) {
+    return prompt;
+  }
+  const output = compactTraceBlurb(trace.output);
+  if (output) {
+    return output;
+  }
   if (trace.status === "completed") {
     return "Completed";
   }
@@ -73,6 +81,16 @@ export function subagentTraceBlurb(trace: SubagentTraceView): string {
     return "Queued";
   }
   return "Working";
+}
+
+function compactTraceBlurb(value: string | null | undefined): string {
+  const collapsed = value?.replace(/\s+/gu, " ").trim() ?? "";
+  if (!collapsed) {
+    return "";
+  }
+  return collapsed.length <= TEAM_ACTIVITY_BLURB_MAX
+    ? collapsed
+    : `${collapsed.slice(0, TEAM_ACTIVITY_BLURB_MAX - 1)}…`;
 }
 
 export function subagentLifecycleLabel(event: SubagentLifecycleEvent): string {
@@ -461,8 +479,7 @@ function reduceTeamSubagentNotification(
       return null;
     }
     const at = parseEventTimestamp(params.timestamp) ?? Date.now();
-    const title =
-      slice.teamMemberTitlesByKey[teamMemberTitleKey(teamId, memberId)] ?? humanizeTeamMemberName(memberId);
+    const title = slice.teamMemberTitlesByKey[teamMemberTitleKey(teamId, memberId)] ?? humanizeTeamMemberName(memberId);
     return upsertTeamMemberTrace(slice, {
       teamId,
       memberId,
@@ -490,8 +507,7 @@ function reduceTeamSubagentNotification(
     const mappedStatus = mapTeamMemberStatus(params.status) ?? "completed";
     const status: SubagentTraceStatus =
       mappedStatus === "failed" || mappedStatus === "cancelled" ? mappedStatus : "completed";
-    const finalMessage =
-      optionalString(params.finalMessage) ?? optionalString(params.final_message);
+    const finalMessage = optionalString(params.finalMessage) ?? optionalString(params.final_message);
     const error = optionalString(params.error);
     const at = parseEventTimestamp(params.timestamp) ?? Date.now();
     const turnId = stringField(params, "turnId", "turn_id") ?? "";
@@ -506,8 +522,7 @@ function reduceTeamSubagentNotification(
       }
     }
     const title = resolvedTitle ?? humanizeTeamMemberName(memberId);
-    const verb: SubagentLifecycleVerb =
-      status === "failed" || status === "cancelled" ? "failed" : "finished";
+    const verb: SubagentLifecycleVerb = status === "failed" || status === "cancelled" ? "failed" : "finished";
     return {
       teamMemberTitlesByKey: titlesByKey,
       ...upsertTeamMemberTrace(slice, {
@@ -518,8 +533,8 @@ function reduceTeamSubagentNotification(
         title,
         role: "teammate",
         status,
-        latestActivity: status === "failed" ? error ?? finalMessage : finalMessage ?? error,
-        errorSummary: status === "failed" ? error ?? finalMessage : error,
+        latestActivity: status === "failed" ? (error ?? finalMessage) : (finalMessage ?? error),
+        errorSummary: status === "failed" ? (error ?? finalMessage) : error,
         at,
         afterMessageId,
         verb,
@@ -810,10 +825,7 @@ function appendLifecycleEvent(
   return { ...byThread, [event.threadId]: [...existing, event] };
 }
 
-function lifecycleVerbForStatus(
-  status: SubagentTraceStatus,
-  source: "statusChanged",
-): SubagentLifecycleVerb | null {
+function lifecycleVerbForStatus(status: SubagentTraceStatus, source: "statusChanged"): SubagentLifecycleVerb | null {
   void source;
   if (status === "running" || status === "queued") {
     return "started working";
@@ -910,9 +922,7 @@ function normalizeDestination(value: unknown): SubagentTraceSummary["destination
     return null;
   }
   const kind =
-    kindRaw === "in_process" || kindRaw === "local_worktree" || kindRaw === "remote_runner"
-      ? kindRaw
-      : "in_process";
+    kindRaw === "in_process" || kindRaw === "local_worktree" || kindRaw === "remote_runner" ? kindRaw : "in_process";
   return {
     kind,
     label,

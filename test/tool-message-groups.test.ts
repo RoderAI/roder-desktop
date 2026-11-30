@@ -441,6 +441,55 @@ test("failed tool activity stays inside the completed exploration group", () => 
   ]);
 });
 
+test("orchestrator subagent calls emit in a dedicated subagentGroup separate from activityGroup", () => {
+  const subagent1 = createSubagentMessage("sub-1", "Shortcuts Researcher", "research", "turn-1", {
+    status: "streaming",
+    toolStatus: "running",
+  });
+  const subagent2 = createSubagentMessage("sub-2", "UI Auditor", "research", "turn-1");
+  const rows = groupToolMessagesForTranscript(
+    [
+      createUserMessage("Research and check files"),
+      createToolMessage("read-1", "read_file", "Read a.ts", "turn-1"),
+      subagent1,
+      subagent2,
+      createToolMessage("read-2", "read_file", "Read b.ts", "turn-1"),
+      createToolMessage("cmd-1", "run_command", "Ran pnpm test", "turn-1"),
+    ],
+    { activeTurnId: "turn-1" },
+  );
+
+  expect(rows.map((row) => row.kind)).toEqual(["message", "subagentGroup", "activityGroup"]);
+  expect(rows[1]).toMatchObject({
+    id: "live-subagent-group:sub-1",
+    kind: "subagentGroup",
+    live: true,
+    messages: [subagent1, subagent2],
+  });
+  expect(rows[2]).toMatchObject({
+    id: "live-activity-group:read-1",
+    kind: "activityGroup",
+    live: true,
+    summary: {
+      commands: 1,
+      files: 2,
+      label: "Explored 2 files, ran 1 command",
+      searches: 0,
+    },
+  });
+
+  const finished = groupToolMessagesForTranscript([
+    { ...subagent1, status: "complete", toolStatus: "complete" },
+    createAssistantMessage("Done."),
+  ]);
+  expect(finished).toHaveLength(2);
+  expect(finished[0]).toMatchObject({
+    id: "subagent-group:sub-1:sub-1",
+    kind: "subagentGroup",
+  });
+  expect(finished[0]).not.toHaveProperty("live");
+});
+
 function createToolMessage(toolCallId, toolName, text, turnId) {
   return {
     id: `tool:${toolCallId}`,
@@ -452,6 +501,19 @@ function createToolMessage(toolCallId, toolName, text, turnId) {
     toolName,
     toolStatus: "complete",
     toolSummary: text,
+  };
+}
+
+function createSubagentMessage(toolCallId, title, role, turnId, overrides = {}) {
+  const summary = `${title} · ${role}`;
+  return {
+    ...createToolMessage(toolCallId, "Run invoke_subagent", summary, turnId),
+    orchestratorSubagent: {
+      toolKind: "invoke_subagent",
+      title,
+      role,
+    },
+    ...overrides,
   };
 }
 

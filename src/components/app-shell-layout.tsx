@@ -79,6 +79,7 @@ export type AppShellLayoutProps = {
   fullPageRoute?: FullPageRoute | null;
   hunkSummary: ThreadHunkSummary;
   latestReviewChanges?: { turnId: string; summary: ReviewTurnChangeSummary };
+  subagentsSummary?: { total: number; active: number; isSwarm?: boolean };
   hasMoreThreads: boolean;
   loadingMoreThreads: boolean;
   panelTabs: RouteWorkspacePanel[];
@@ -147,6 +148,7 @@ export function AppShellLayout({
   fullPageRoute = isPluginsRoute ? "plugins" : null,
   hunkSummary,
   latestReviewChanges,
+  subagentsSummary,
   hasMoreThreads,
   loadingMoreThreads,
   panelTabs,
@@ -206,6 +208,15 @@ export function AppShellLayout({
     deletions: latestReviewChanges.summary.deletions,
     onReview: () => onReviewScopeChange("turn", latestReviewChanges.turnId),
   };
+  const subagentsAction =
+    subagentsSummary && subagentsSummary.total > 0
+      ? {
+          total: subagentsSummary.total,
+          active: subagentsSummary.active,
+          isSwarm: subagentsSummary.isSwarm,
+          onOpen: () => onOpenWorkspacePanel("subagents"),
+        }
+      : undefined;
   const roderAgentsState = useSidebarRoderAgents();
   const roderAgentId = roderAgentsState.roderAgents.find((agent) => agent.threadId === activeThreadId)?.id ?? null;
   const panelEntries = rightWorkspacePanelEntriesForThread(roderAgentId);
@@ -518,6 +529,7 @@ export function AppShellLayout({
             {!useWindowTopBar && (
               <TopBar
                 reviewChanges={reviewChangesAction}
+                subagentsSummary={subagentsAction}
                 thread={activeThread}
                 goal={activeThreadGoal}
                 threads={threadOptions}
@@ -719,6 +731,7 @@ export function AppShellLayout({
         ) : (
           <TopBar
             reviewChanges={reviewChangesAction}
+            subagentsSummary={subagentsAction}
             thread={activeThread}
             goal={activeThreadGoal}
             threads={threadOptions}

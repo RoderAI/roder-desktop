@@ -5,9 +5,61 @@ import { MessageContent } from "@/components/message-content";
 import { useMountEffect } from "@/hooks/use-mount-effect";
 import { roderIpc } from "@/lib/roder-ipc";
 import { cn } from "@/lib/utils";
-import type { SubagentTraceDelta, SubagentTraceSummary } from "@/types/roder";
+import type { SubagentTraceDelta, SubagentTraceSummary, SubagentTraceView } from "@/types/roder";
 
-export function TraceEvents({ trace }: { trace: SubagentTraceSummary }): React.JSX.Element {
+type TraceEventsTrace =
+  | SubagentTraceView
+  | (SubagentTraceSummary & {
+      source?: "native" | "orchestrator";
+      prompt?: string | null;
+      output?: string | null;
+    });
+
+export function TraceEvents({ trace }: { trace: TraceEventsTrace }): React.JSX.Element {
+  if (trace.source === "orchestrator") {
+    return <OrchestratorTraceEvents prompt={trace.prompt} output={trace.output} />;
+  }
+  return <NativeTraceEvents trace={trace} />;
+}
+
+function OrchestratorTraceEvents({
+  prompt,
+  output,
+}: {
+  prompt?: string | null;
+  output?: string | null;
+}): React.JSX.Element {
+  const trimmedPrompt = prompt?.trim() ?? "";
+  const trimmedOutput = output?.trim() ?? "";
+
+  return (
+    <div className="mx-2 mt-2 max-h-80 overflow-auto rounded-lg bg-background px-3 py-1 ring-1 ring-border/70">
+      {trimmedPrompt ? (
+        <div className="min-w-0 border-b border-border/60 py-3 last:border-0">
+          <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <MessageSquare aria-hidden="true" className="size-3.5" />
+            Prompt
+          </div>
+          <MessageContent text={trimmedPrompt} />
+        </div>
+      ) : null}
+      {trimmedOutput ? (
+        <div className="min-w-0 border-b border-border/60 py-3 last:border-0">
+          <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <Terminal aria-hidden="true" className="size-3.5" />
+            Output
+          </div>
+          <MessageContent text={trimmedOutput} />
+        </div>
+      ) : null}
+      {!trimmedPrompt && !trimmedOutput ? (
+        <p className="py-2 text-sm text-muted-foreground">No trace details recorded.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function NativeTraceEvents({ trace }: { trace: SubagentTraceSummary }): React.JSX.Element {
   const [events, setEvents] = useState<{ position: number; event: SubagentTraceDelta }[]>([]);
   const [offset, setOffset] = useState<number | null>(0);
   const [loading, setLoading] = useState(false);
