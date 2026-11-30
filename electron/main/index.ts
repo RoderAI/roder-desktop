@@ -311,6 +311,16 @@ function createWindow(): void {
   mainWindow.webContents.on("did-finish-load", () => {
     mainWindow?.webContents.setZoomFactor(rendererZoomFactor);
   });
+  // Never spawn bare Electron windows from the renderer: web links go to the side browser, the rest to the OS.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/iu.test(url)) {
+      sendAppCommand("openBrowser");
+      browser.navigate(url);
+    } else {
+      void openExternalTarget(url).catch(() => undefined);
+    }
+    return { action: "deny" };
+  });
   installNewProjectShortcut(mainWindow.webContents, () => sendAppCommand("newProject"));
   installNewThreadShortcut(mainWindow.webContents, () => sendAppCommand("newThread"));
   installOpenSettingsShortcut(mainWindow.webContents, () => sendAppCommand("openSettings"));

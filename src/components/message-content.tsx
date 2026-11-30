@@ -7,6 +7,7 @@ import {
   type Components,
   type StreamdownProps,
 } from "streamdown";
+import { MarkdownLink } from "@/components/markdown-link";
 import { MarkdownShellBlock } from "@/components/markdown-shell-block";
 import { markUnclosedShellFences, previewShellPrefix } from "@/lib/markdown-shell-fences";
 import { createSkillTokenRehypePlugin, SkillTokenPill, skillNameFromExactToken } from "@/components/skill-token-pill";
@@ -108,6 +109,7 @@ const safeRehypePlugins: NonNullable<StreamdownProps["rehypePlugins"]> = [
 
 function createMarkdownComponents(skills: SkillDescriptor[]): Components {
   return {
+    a: MarkdownLink,
     p({ children, className, ...props }) {
       const isCodeLabel = isInlineCodeOnly(children);
       return (

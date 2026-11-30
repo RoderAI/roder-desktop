@@ -17,6 +17,7 @@ import { AppSidebar, useSidebarRoderAgents } from "@/components/app-sidebar";
 import { RoderAgentThreadContext } from "@/components/app-shell-context";
 import { FileSearchDialog } from "@/components/file-search-dialog";
 import { ProjectConfigDialog } from "@/components/project-config-dialog";
+import { LinkOpenerProvider } from "@/components/markdown-link";
 import { ProjectPickerDialog } from "@/components/project-picker-dialog";
 import { ExtensionActivityRail } from "@/components/extensions/extension-activity-rail";
 import {
@@ -682,7 +683,7 @@ export function AppShellLayout({
 
   if (!useWindowTopBar) {
     return (
-      <>
+      <LinkOpenerProvider openInSideBrowser={onOpenBrowserPreview}>
         {projectPickerDialog}
         {projectDialog}
         {fileSearchDialog}
@@ -693,12 +694,12 @@ export function AppShellLayout({
           {extensionActivityRail}
           {workspacePanelToggle}
         </div>
-      </>
+      </LinkOpenerProvider>
     );
   }
 
   return (
-    <>
+    <LinkOpenerProvider openInSideBrowser={onOpenBrowserPreview}>
       {projectPickerDialog}
       {projectDialog}
       {fileSearchDialog}
@@ -748,7 +749,7 @@ export function AppShellLayout({
           {extensionActivityRail}
         </div>
       </div>
-    </>
+    </LinkOpenerProvider>
   );
 }
 
