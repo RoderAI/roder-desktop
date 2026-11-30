@@ -1,5 +1,5 @@
 import { ChevronLeft, Globe, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FullDiskAccessCard } from "@/components/full-disk-access-card";
 import { MacComputerUsePermissionCard } from "@/components/macos-computer-use-permissions";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 // Live enablement state from roder's `chrome/status` (separate from the local
 // bridge connection state exposed via `chromeBridge*`). `connected` mirrors the
 // bridge `clientCount`/`running` state; `enabled` is the roder-side toggle.
-type ChromeStatus = {
+export type ChromeStatus = {
   connected: boolean;
   clientCount: number;
   enabled: boolean;
@@ -38,6 +38,20 @@ const defaultChromeStatus: ChromeStatus = {
   clientCount: 0,
   enabled: false,
 };
+
+export function resolveChromeToggleEnabled(input: {
+  connected: boolean;
+  engineEnabled: boolean;
+  userEnabled: boolean;
+}): boolean {
+  // roder defaults `enabled: true` even when the extension was never paired, so
+  // an unpaired toggle only reads ON after the user explicitly turned it on.
+  return input.connected ? input.engineEnabled : input.userEnabled && input.engineEnabled;
+}
+
+export function shouldDisableUnpairedChrome(status: ChromeStatus, userEnabled: boolean): boolean {
+  return !status.connected && !userEnabled && status.enabled;
+}
 
 function parseChromeStatus(value: unknown): ChromeStatus {
   const record = (value ?? {}) as Record<string, unknown>;
@@ -63,10 +77,20 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function refreshChrome(): Promise<void> {
+  const chromeEnabled = useComputerUseStore((state) => state.chromeEnabled);
+  const setChromeEnabled = useComputerUseStore((state) => state.setChromeEnabled);
+
+  async function refreshChrome(syncUnpaired = false): Promise<void> {
     try {
-      const status = await window.roderDesktop.request("chrome/status");
-      setChrome(parseChromeStatus(status));
+      const parsed = parseChromeStatus(await window.roderDesktop.request("chrome/status"));
+      if (syncUnpaired && shouldDisableUnpairedChrome(parsed, useComputerUseStore.getState().chromeEnabled)) {
+        // Align the engine session with the unchecked toggle until the user
+        // pairs the extension or turns it on.
+        await window.roderDesktop.request("chrome/disable").catch(() => undefined);
+        setChrome({ ...parsed, enabled: false });
+        return;
+      }
+      setChrome(parsed);
     } catch (err) {
       // chrome/status may be unavailable in some builds; fall back to bridge.
       setChrome((prev) => ({ ...prev, lastError: (err as Error).message }));
@@ -80,7 +104,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
       .then((status) => mounted && setBridge(status))
       .catch((err) => mounted && setError((err as Error).message))
       .finally(() => mounted && setLoading(false));
-    void refreshChrome();
+    void refreshChrome(true);
     const off = window.roderDesktop.onChromeBridgeStatus((status) => {
       setBridge(status);
       void refreshChrome();
@@ -94,13 +118,18 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   // Real connection status: prefer roder's `chrome/status.connected`, fall back
   // to the live bridge running + client count when chrome/status is unavailable.
   const connected = chrome.connected || (bridge?.state === "running" && bridge.clientCount > 0);
-  // Keep the switch unchecked while unpaired unless chrome/enable was explicitly enabled.
-  const enabled = chrome.enabled || connected;
+  // Keep the switch unchecked while unpaired unless the user explicitly enabled it.
+  const enabled = resolveChromeToggleEnabled({
+    connected,
+    engineEnabled: chrome.enabled,
+    userEnabled: chromeEnabled,
+  });
   const bridgeRunning = bridge?.state === "running";
 
   async function setEnabled(next: boolean): Promise<void> {
     setBusy(true);
     setError(null);
+    setChromeEnabled(next);
     try {
       await window.roderDesktop.request(next ? "chrome/enable" : "chrome/disable");
     } catch (err) {
@@ -129,6 +158,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
     setConfirmRemoveOpen(false);
     setBusy(true);
     setError(null);
+    setChromeEnabled(false);
     try {
       setBridge(await window.roderDesktop.chromeBridgeStop());
       await window.roderDesktop.request("chrome/disable").catch(() => undefined);
@@ -192,7 +222,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   );
 }
 
-function ComputerUseOverviewScreen({
+export function ComputerUseOverviewScreen({
   connected,
   enabled,
   bridgeRunning,
@@ -478,7 +508,7 @@ function DomainListCard({
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const inputId = useMemo(() => `add-domain-${list}`, [list]);
+  const inputId = `add-domain-${list}`;
 
   useEffect(() => {
     if (adding) {
