@@ -17,7 +17,6 @@ export const BUILTIN_PROVIDER_IDS = new Set([
   "fireworks",
   "hopper",
   "roder-cloud",
-  "poolside",
   "cursor",
   "xiaomi-mimo",
   "xiaomi-mimo-token-plan",

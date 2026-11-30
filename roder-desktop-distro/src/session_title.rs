@@ -95,10 +95,7 @@ impl TaskExecutor for SessionTitleTask {
             .find(|engine| engine.id() == input.provider)
             .ok_or_else(|| anyhow::anyhow!("Utility model provider is unavailable"))?;
         let request = AgentInferenceRequest {
-            model: ModelSelection {
-                provider: input.provider,
-                model: input.model,
-            },
+            model: ModelSelection::roder(input.provider, input.model),
             instructions: InstructionBundle {
                 system: Some(INSTRUCTIONS.to_owned()),
                 ..Default::default()

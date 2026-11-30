@@ -6,8 +6,10 @@ export const codexSetupSession = "setup:codex";
 
 export type ExternalBackendModelRecord = {
   id: string;
+  rawId?: string;
   name?: string;
   description?: string;
+  backend?: string;
   modelProvider: string;
   defaultReasoningEffort?: string;
   reasoningEfforts?: string[];
@@ -15,6 +17,34 @@ export type ExternalBackendModelRecord = {
 };
 
 export type AntigravityModelRecord = ExternalBackendModelRecord;
+
+export function normalizeExternalBackendModels(
+  models: ExternalBackendModelRecord[] | undefined,
+  backend: ExternalAgentBackendId,
+): ExternalBackendModelRecord[] {
+  const normalized: ExternalBackendModelRecord[] = [];
+  for (const model of models ?? []) {
+    if (!model?.id) {
+      continue;
+    }
+    const matches = model.backend ? model.backend === backend : model.modelProvider === backend;
+    if (!matches) {
+      continue;
+    }
+    if (backend === "pi" && model.backend === "pi" && model.modelProvider && !model.id.includes("/")) {
+      normalized.push({
+        ...model,
+        id: `${model.modelProvider}/${model.id}`,
+        rawId: model.id,
+        modelProvider: model.modelProvider,
+        backend: "pi",
+      });
+    } else {
+      normalized.push(model);
+    }
+  }
+  return normalized;
+}
 
 type BackendClient = {
   start: () => Promise<unknown>;
@@ -31,7 +61,7 @@ export async function prepareExternalBackendCatalog<T extends BackendClient>(
     const result = (await candidate.request("model/list", {})) as {
       models?: ExternalBackendModelRecord[];
     };
-    const models = (result?.models ?? []).filter((model) => Boolean(model?.id) && model.modelProvider === backend);
+    const models = normalizeExternalBackendModels(result?.models, backend);
     if (models.length === 0) {
       const label = { codex: "Codex", "claude-code": "Claude Code", antigravity: "Antigravity", pi: "Pi" }[backend];
       throw new Error(`No ${label} models are available for this account.`);

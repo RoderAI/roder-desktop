@@ -14,7 +14,7 @@ import {
   type AgentBackendsSnapshot,
   type ExternalBackendClient,
 } from "../electron/roder/agent-backends";
-import type { ExternalAgentBackendId } from "../electron/roder/desktop-backend";
+import { normalizeExternalBackendModels, type ExternalAgentBackendId } from "../electron/roder/desktop-backend";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- loose signature for test doubles
 type AnyFn = (...args: any[]) => any;
@@ -592,5 +592,379 @@ describe("AgentBackendsManager", () => {
       prompt: "switch focus now",
     })) as { turnId: string };
     expect(started).toEqual({ turnId: "ag-turn-2" });
+  });
+
+  it("normalizes 0.4.34 external backend model catalogs and preserves legacy fixtures", () => {
+    expect(
+      normalizeExternalBackendModels(
+        [
+          { backend: "antigravity", modelProvider: "google", id: "gemini-2.5-pro", isDefault: true },
+          { backend: "antigravity", modelProvider: "anthropic", id: "claude-sonnet-4-5" },
+          { backend: "codex", modelProvider: "openai", id: "gpt-6.2-sol" },
+        ],
+        "antigravity",
+      ),
+    ).toEqual([
+      { backend: "antigravity", modelProvider: "google", id: "gemini-2.5-pro", isDefault: true },
+      { backend: "antigravity", modelProvider: "anthropic", id: "claude-sonnet-4-5" },
+    ]);
+
+    expect(
+      normalizeExternalBackendModels(
+        [{ backend: "pi", modelProvider: "anthropic", id: "claude-sonnet-4-5", isDefault: true }],
+        "pi",
+      ),
+    ).toEqual([
+      {
+        backend: "pi",
+        modelProvider: "anthropic",
+        id: "anthropic/claude-sonnet-4-5",
+        rawId: "claude-sonnet-4-5",
+        isDefault: true,
+      },
+    ]);
+
+    expect(normalizeExternalBackendModels([{ id: "local/fixture", modelProvider: "pi" }], "pi")).toEqual([
+      { id: "local/fixture", modelProvider: "pi" },
+    ]);
+  });
+
+  it("handles 0.4.34 external model/list payloads across connectBackend, providers/select, model/select, and thread/start", async () => {
+    const clients: Record<ExternalAgentBackendId, FakeBackendClient> = {
+      antigravity: new FakeBackendClient(),
+      pi: new FakeBackendClient(),
+      codex: new FakeBackendClient(),
+      "claude-code": new FakeBackendClient(),
+    };
+
+    clients.antigravity.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "model/list") {
+        return {
+          models: [
+            {
+              backend: "antigravity",
+              modelProvider: "google",
+              id: "gemini-2.5-pro",
+              name: "Gemini 2.5 Pro",
+              defaultReasoningEffort: "high",
+              reasoningEfforts: ["low", "high"],
+              isDefault: true,
+            },
+            {
+              backend: "antigravity",
+              modelProvider: "anthropic",
+              id: "claude-sonnet-4-5",
+              name: "Claude Sonnet 4.5",
+              defaultReasoningEffort: "medium",
+              reasoningEfforts: ["low", "medium", "high"],
+            },
+          ],
+        };
+      }
+      if (method === "providers/select" || method === "model/select") {
+        return { ok: true, params };
+      }
+      if (method === "thread/start") {
+        return {
+          model: params?.model ?? "gemini-2.5-pro",
+          modelProvider: "google",
+          thread: {
+            id: "ag-0434-thread",
+            preview: "",
+            modelProvider: "google",
+            model: params?.model ?? "gemini-2.5-pro",
+            createdAt: 1700000000,
+            updatedAt: 1700000000,
+            status: { type: "idle", activeTurnId: null, activeFlags: [] },
+            cwd: params?.cwd ?? "/repo",
+          },
+        };
+      }
+      throw new Error(`Unexpected antigravity method ${method}`);
+    });
+
+    clients.pi.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "model/list") {
+        return {
+          models: [
+            {
+              backend: "pi",
+              modelProvider: "anthropic",
+              id: "claude-sonnet-4-5",
+              name: "Claude Sonnet 4.5",
+              defaultReasoningEffort: "medium",
+              reasoningEfforts: ["low", "medium", "high"],
+              isDefault: true,
+            },
+          ],
+        };
+      }
+      if (method === "providers/select" || method === "model/select") {
+        return { ok: true, params };
+      }
+      if (method === "thread/start") {
+        return {
+          model: "claude-sonnet-4-5",
+          modelProvider: "anthropic",
+          thread: {
+            id: "pi-0434-thread",
+            preview: "",
+            modelProvider: "anthropic",
+            model: "claude-sonnet-4-5",
+            createdAt: 1700000000,
+            updatedAt: 1700000000,
+            status: { type: "idle", activeTurnId: null, activeFlags: [] },
+            cwd: params?.cwd ?? "/repo",
+          },
+        };
+      }
+      throw new Error(`Unexpected pi method ${method}`);
+    });
+
+    clients.codex.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "model/list") {
+        return {
+          models: [
+            {
+              backend: "codex",
+              modelProvider: "openai",
+              id: "gpt-6.2-sol",
+              name: "GPT-6.2-Sol",
+              defaultReasoningEffort: "high",
+              reasoningEfforts: ["medium", "high"],
+              isDefault: true,
+            },
+          ],
+        };
+      }
+      if (method === "providers/select" || method === "model/select") {
+        return { ok: true, params };
+      }
+      if (method === "thread/start") {
+        return {
+          model: "gpt-6.2-sol",
+          modelProvider: "openai",
+          thread: {
+            id: "codex-0434-thread",
+            preview: "",
+            modelProvider: "openai",
+            model: "gpt-6.2-sol",
+            createdAt: 1700000000,
+            updatedAt: 1700000000,
+            status: { type: "idle", activeTurnId: null, activeFlags: [] },
+            cwd: params?.cwd ?? "/repo",
+          },
+        };
+      }
+      throw new Error(`Unexpected codex method ${method}`);
+    });
+
+    const manager = new AgentBackendsManager({
+      createClient: (backend) => clients[backend],
+      findRuntime: (backend) => `/usr/local/bin/${backend}`,
+    });
+
+    const agStatus = await manager.connectBackend("antigravity");
+    expect(agStatus).toMatchObject({
+      connected: true,
+      modelCount: 2,
+      models: [
+        { id: "gemini-2.5-pro", backend: "antigravity", modelProvider: "antigravity" },
+        { id: "claude-sonnet-4-5", backend: "antigravity", modelProvider: "antigravity" },
+      ],
+    });
+    // Force-refresh reuses normalizeExternalBackendModels as well.
+    const agRefreshed = await manager.connectBackend("antigravity", { forceRefresh: true });
+    expect(agRefreshed.modelCount).toBe(2);
+
+    const piStatus = await manager.connectBackend("pi");
+    expect(piStatus).toMatchObject({
+      connected: true,
+      modelCount: 1,
+      models: [{ id: "anthropic/claude-sonnet-4-5", backend: "pi", modelProvider: "pi" }],
+    });
+
+    const codexStatus = await manager.connectBackend("codex");
+    expect(codexStatus).toMatchObject({
+      connected: true,
+      modelCount: 1,
+      models: [{ id: "gpt-6.2-sol", backend: "codex", modelProvider: "codex" }],
+    });
+
+    // Antigravity: providers/select and model/select rewrite provider to real underlying provider.
+    await manager.handleRequest("antigravity", "providers/select", {
+      provider: "antigravity",
+      model: "gemini-2.5-pro",
+      reasoning: "high",
+      agentBackend: "antigravity",
+    });
+    expect(clients.antigravity.request).toHaveBeenCalledWith("providers/select", {
+      backend: "antigravity",
+      provider: "google",
+      model: "gemini-2.5-pro",
+      reasoning: "high",
+    });
+
+    await manager.handleRequest("antigravity", "model/select", {
+      selection: {
+        type: "manual",
+        provider: "antigravity",
+        model: "claude-sonnet-4-5",
+        reasoning: "medium",
+      },
+      threadId: "ag-0434-thread",
+    });
+    expect(clients.antigravity.request).toHaveBeenCalledWith("model/select", {
+      selection: {
+        type: "manual",
+        backend: "antigravity",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        reasoning: "medium",
+      },
+      threadId: "ag-0434-thread",
+    });
+
+    // Pi: in-slot normalized model and out-of-slot provider/model both rewrite to backend + provider + raw id.
+    await manager.handleRequest("pi", "providers/select", {
+      provider: "pi",
+      model: "anthropic/claude-sonnet-4-5",
+      reasoning: "high",
+    });
+    expect(clients.pi.request).toHaveBeenCalledWith("providers/select", {
+      backend: "pi",
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      reasoning: "high",
+    });
+
+    await manager.handleRequest("pi", "model/select", {
+      selection: {
+        type: "manual",
+        provider: "pi",
+        model: "openai/gpt-5",
+        reasoning: "low",
+      },
+      threadId: "pi-0434-thread",
+    });
+    expect(clients.pi.request).toHaveBeenCalledWith("model/select", {
+      selection: {
+        type: "manual",
+        backend: "pi",
+        provider: "openai",
+        model: "gpt-5",
+        reasoning: "low",
+      },
+      threadId: "pi-0434-thread",
+    });
+
+    // Codex: providers/select and model/select rewrite provider to openai.
+    await manager.handleRequest("codex", "providers/select", {
+      provider: "codex",
+      model: "gpt-6.2-sol",
+    });
+    expect(clients.codex.request).toHaveBeenCalledWith("providers/select", {
+      backend: "codex",
+      provider: "openai",
+      model: "gpt-6.2-sol",
+    });
+
+    await manager.handleRequest("codex", "model/select", {
+      selection: {
+        type: "manual",
+        provider: "codex",
+        model: "gpt-6.2-sol",
+        reasoning: "high",
+      },
+    });
+    expect(clients.codex.request).toHaveBeenCalledWith("model/select", {
+      selection: {
+        type: "manual",
+        backend: "codex",
+        provider: "openai",
+        model: "gpt-6.2-sol",
+        reasoning: "high",
+      },
+    });
+
+    // thread/start across Antigravity, Pi, and Codex.
+    const agThread = (await manager.handleRequest("antigravity", "thread/start", {
+      model: "claude-sonnet-4-5",
+      cwd: "/repo",
+    })) as { thread: { id: string; agentBackend: string; modelProvider: string; model: string } };
+    expect(clients.antigravity.request).toHaveBeenCalledWith("thread/start", {
+      model: "claude-sonnet-4-5",
+      cwd: "/repo",
+    });
+    expect(agThread.thread).toMatchObject({
+      id: "ag-0434-thread",
+      agentBackend: "antigravity",
+      modelProvider: "antigravity",
+      model: "claude-sonnet-4-5",
+    });
+
+    const piThread = (await manager.handleRequest("pi", "thread/start", {
+      model: "anthropic/claude-sonnet-4-5",
+      cwd: "/repo",
+    })) as { thread: { id: string; agentBackend: string; modelProvider: string; model: string } };
+    expect(clients.pi.request).toHaveBeenCalledWith("thread/start", {
+      model: "anthropic/claude-sonnet-4-5",
+      cwd: "/repo",
+    });
+    expect(piThread.thread).toMatchObject({
+      id: "pi-0434-thread",
+      agentBackend: "pi",
+      modelProvider: "pi",
+      model: "anthropic/claude-sonnet-4-5",
+    });
+
+    const codexThread = (await manager.handleRequest("codex", "thread/start", {
+      model: "gpt-6.2-sol",
+      cwd: "/repo",
+    })) as { thread: { id: string; agentBackend: string; modelProvider: string; model: string } };
+    expect(clients.codex.request).toHaveBeenCalledWith("thread/start", {
+      model: "gpt-6.2-sol",
+      cwd: "/repo",
+    });
+    expect(codexThread.thread).toMatchObject({
+      id: "codex-0434-thread",
+      agentBackend: "codex",
+      modelProvider: "codex",
+      model: "gpt-6.2-sol",
+    });
+  });
+
+  it("forwards legacy external model selection unchanged when model/list omits backend", async () => {
+    const client = new FakeBackendClient();
+    client.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "model/list") {
+        return { models: [{ id: "gemini-3.1-pro", modelProvider: "antigravity", isDefault: true }] };
+      }
+      if (method === "providers/select" || method === "model/select") {
+        return { ok: true, params };
+      }
+      throw new Error(`Unexpected method ${method}`);
+    });
+    const manager = new AgentBackendsManager({
+      createClient: () => client,
+      findRuntime: () => "/usr/local/bin/agy",
+    });
+    await manager.connectBackend("antigravity");
+
+    await manager.handleRequest("antigravity", "providers/select", {
+      provider: "antigravity",
+      model: "gemini-3.1-pro",
+    });
+    expect(client.request).toHaveBeenCalledWith("providers/select", {
+      provider: "antigravity",
+      model: "gemini-3.1-pro",
+    });
+
+    await manager.handleRequest("antigravity", "model/select", {
+      selection: { type: "manual", provider: "antigravity", model: "gemini-3.1-pro" },
+    });
+    expect(client.request).toHaveBeenCalledWith("model/select", {
+      selection: { type: "manual", provider: "antigravity", model: "gemini-3.1-pro" },
+    });
   });
 });

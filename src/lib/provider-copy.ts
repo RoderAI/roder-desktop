@@ -93,12 +93,6 @@ export const providerCopy: Readonly<Record<string, ProviderCopy>> = {
     method: "API key",
     apiKeyUrl: "https://cursor.com/dashboard/api",
   },
-  poolside: {
-    title: "Poolside",
-    description: "Laguna coding models from Poolside.",
-    method: "API key",
-    apiKeyUrl: "https://docs.poolside.ai/api/authentication",
-  },
   "xiaomi-mimo": {
     title: "Xiaomi MiMo",
     description: "Xiaomi MiMo models through an OpenAI-compatible API.",

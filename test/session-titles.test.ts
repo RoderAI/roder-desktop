@@ -5,18 +5,18 @@ import { openingMessagePreviews, withRoderThreadTitle } from "../src/lib/roder-t
 
 const opus = { id: "claude-opus", name: "Claude Opus", modelProvider: "anthropic" };
 const haiku = { id: "claude-haiku", name: "Claude Haiku", modelProvider: "anthropic" };
-const luna = { id: "luna", name: "Luna", modelProvider: "poolside" };
+const deepseekChat = { id: "deepseek-chat", name: "DeepSeek Chat", modelProvider: "deepseek" };
 
 describe("utility model", () => {
   it("prefers a lightweight model from the conversation provider, never falling back to a flagship", () => {
-    expect(resolveUtilityModel([opus, haiku, luna], "auto", "anthropic")).toBe(haiku);
-    expect(resolveUtilityModel([opus, haiku, luna], "auto", "other")).toBe(haiku);
+    expect(resolveUtilityModel([opus, haiku, deepseekChat], "auto", "anthropic")).toBe(haiku);
+    expect(resolveUtilityModel([opus, haiku, deepseekChat], "auto", "other")).toBe(haiku);
     expect(resolveUtilityModel([opus], "auto", "anthropic")).toBeUndefined();
   });
 
   it("honors explicit picks and Off, without silently switching a missing model", () => {
-    expect(resolveUtilityModel([opus, haiku, luna], "poolside:luna", "anthropic")).toBe(luna);
-    expect(resolveUtilityModel([haiku], "poolside:luna", "anthropic")).toBeUndefined();
+    expect(resolveUtilityModel([opus, haiku, deepseekChat], "deepseek:deepseek-chat", "anthropic")).toBe(deepseekChat);
+    expect(resolveUtilityModel([haiku], "deepseek:deepseek-chat", "anthropic")).toBeUndefined();
     expect(resolveUtilityModel([haiku], "off")).toBeUndefined();
     expect(utilityModels([{ ...haiku, modelProvider: "claude-code" }, haiku])).toEqual([haiku]);
   });
@@ -31,11 +31,17 @@ describe("session titles", () => {
         logs: [{ stream: "stdout", chunk: '"Fix sidebar session titles"' }],
       };
     });
-    expect(await generateSessionTitle(request, {
-      prompt: "fix the sidebar titles ".repeat(1_000),
-      model: haiku.id,
-      provider: haiku.modelProvider,
-    }, async () => {})).toBe("Fix sidebar session titles");
+    expect(
+      await generateSessionTitle(
+        request,
+        {
+          prompt: "fix the sidebar titles ".repeat(1_000),
+          model: haiku.id,
+          provider: haiku.modelProvider,
+        },
+        async () => {},
+      ),
+    ).toBe("Fix sidebar session titles");
     expect(request).toHaveBeenNthCalledWith(1, "tasks/submit", {
       executor_id: "desktop-session-title",
       input: { prompt: expect.any(String), provider: "anthropic", model: "claude-haiku" },
@@ -49,7 +55,11 @@ describe("session titles", () => {
     const input = { prompt: "Fix sidebar", model: haiku.id, provider: haiku.modelProvider };
     const request = async () => ({ task: { task_id: "t", state: "failed" } });
     expect(await generateSessionTitle(request, input, async () => {})).toBeNull();
-    expect(await generateSessionTitle(async () => { throw new Error("unknown executor"); }, input)).toBeNull();
+    expect(
+      await generateSessionTitle(async () => {
+        throw new Error("unknown executor");
+      }, input),
+    ).toBeNull();
   });
 
   it("replaces the prompt preview but preserves manual and Roder names", () => {
@@ -60,9 +70,15 @@ describe("session titles", () => {
     expect(withRoderThreadTitle(thread, null, generated).name).toBe("Fix sidebar titles");
     const manual = { ...thread, name: "My saved name", preview: "My saved name" };
     expect(withRoderThreadTitle(manual, null, generated)).toBe(manual);
-    expect(withRoderThreadTitle(thread, {
-      threads: { thread: { role: "roder", title: "Project coordinator" } },
-      issues: {},
-    }, generated).name).toBe("Project coordinator");
+    expect(
+      withRoderThreadTitle(
+        thread,
+        {
+          threads: { thread: { role: "roder", title: "Project coordinator" } },
+          issues: {},
+        },
+        generated,
+      ).name,
+    ).toBe("Project coordinator");
   });
 });
