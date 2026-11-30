@@ -1,6 +1,8 @@
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { LayoutAlignLeftIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Bot, Check, ChevronDown, Cloud, FileDiff, Folder, MessageSquare, Network } from "lucide-react";
+import { Bot, Check, ChevronDown, Cloud, FileDiff, Folder, MessageSquare, Network, Target, Trash2 } from "lucide-react";
+import { useState } from "react";
 import type { ActiveRemoteWorkspace } from "@/lib/cloud-machines";
 import type { RoderStatus, RoderThread, RoderThreadGoal } from "@/types/roder";
 import { Button } from "@/components/ui/button";
@@ -14,6 +16,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { currentPlatform, shortcutLabel } from "@/lib/platform-shortcuts";
+import { useRoderStore } from "@/stores/roder-store";
 import { cn } from "@/lib/utils";
 import type { RouteWorkspacePanel } from "@/lib/route-search";
 import {
@@ -95,6 +99,8 @@ function SubagentsAction({ total, active, isSwarm = false, onOpen }: SubagentsAc
 type TopBarProps = {
   thread?: RoderThread;
   goal?: RoderThreadGoal | null;
+  pageTitle?: string | null;
+  platform?: string;
   reviewChanges?: ReviewChangesActionProps;
   subagentsSummary?: SubagentsActionProps;
   threads: RoderThread[];
@@ -110,6 +116,8 @@ type TopBarProps = {
   onNewProject: () => void;
   onNewThread: () => void;
   onOpenBrowserPreview?: (url: string) => void;
+  onOpenCommandPalette?: () => void;
+  onOpenFileSearch?: () => void;
   onOpenSettings: () => void;
   onRestart: () => void;
   onToggleSidebar: () => void;
@@ -121,6 +129,8 @@ type TopBarProps = {
 export function TopBar({
   thread,
   goal,
+  pageTitle = null,
+  platform = currentPlatform(),
   reviewChanges,
   subagentsSummary,
   threads,
@@ -136,6 +146,8 @@ export function TopBar({
   onNewProject,
   onNewThread,
   onOpenBrowserPreview,
+  onOpenCommandPalette,
+  onOpenFileSearch,
   onOpenSettings,
   onRestart,
   onToggleSidebar,
@@ -151,20 +163,77 @@ export function TopBar({
     ? `${remoteWorkspace.providerId} · ${remoteWorkspace.targetName}:${remoteWorkspace.workspacePath} / ${threadTitle(thread)}`
     : `${activeFolderPath} / ${threadTitle(thread)}`;
   const isWindowTopBar = placement === "window";
+  const isFullPageWindowTopBar = isWindowTopBar && Boolean(pageTitle);
   const goalLabel = goal?.objective.trim() ?? "";
-  const viewMenuItems: WindowMenuItem[] = [
-    { label: sidebarOpen ? "Hide sidebar" : "Show sidebar", onSelect: onToggleSidebar },
+  const runEditCommand = (command: "cut" | "copy" | "paste" | "selectAll") => {
+    if (typeof document !== "undefined" && typeof document.execCommand === "function") {
+      document.execCommand(command);
+    }
+  };
+  const fileMenuItems: WindowMenuItem[] = [
+    { label: "New Agent", shortcut: shortcutLabel(platform, "N"), onSelect: onNewThread },
+    { label: "Open Project...", shortcut: shortcutLabel(platform, "O"), onSelect: onNewProject },
+    ...(onOpenCommandPalette
+      ? [{ label: "Command Palette...", shortcut: shortcutLabel(platform, "K"), onSelect: onOpenCommandPalette }]
+      : []),
+    ...(onOpenFileSearch
+      ? [{ label: "Find File...", shortcut: shortcutLabel(platform, "P"), onSelect: onOpenFileSearch }]
+      : []),
+    { label: "Settings...", shortcut: shortcutLabel(platform, ","), onSelect: onOpenSettings },
+    { label: "Quit", onSelect: () => window.close() },
   ];
-  if (workspacePanelToggleVisible) {
+  const editMenuItems: WindowMenuItem[] = [
+    { label: "Cut", shortcut: shortcutLabel(platform, "X"), onSelect: () => runEditCommand("cut") },
+    { label: "Copy", shortcut: shortcutLabel(platform, "C"), onSelect: () => runEditCommand("copy") },
+    { label: "Paste", shortcut: shortcutLabel(platform, "V"), onSelect: () => runEditCommand("paste") },
+    { label: "Select All", shortcut: shortcutLabel(platform, "A"), onSelect: () => runEditCommand("selectAll") },
+  ];
+  const viewMenuItems: WindowMenuItem[] = [
+    ...(onOpenCommandPalette
+      ? [{ label: "Command Palette...", shortcut: shortcutLabel(platform, "K"), onSelect: onOpenCommandPalette }]
+      : []),
+    {
+      label: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+      shortcut: shortcutLabel(platform, "B"),
+      onSelect: onToggleSidebar,
+    },
+  ];
+  if (workspacePanelToggleVisible && !isFullPageWindowTopBar) {
     viewMenuItems.push({
       label: workspacePanelOpen ? "Hide workspace panel" : "Show workspace panel",
+      shortcut: shortcutLabel(platform, "B", { mod: true, shift: true }),
       onSelect: onToggleWorkspacePanelShell,
     });
   }
+  const windowMenuItems: WindowMenuItem[] = [
+    { label: "Toggle Sidebar", shortcut: shortcutLabel(platform, "B"), onSelect: onToggleSidebar },
+    ...(workspacePanelToggleVisible && !isFullPageWindowTopBar
+      ? [
+          {
+            label: "Toggle Right Panel",
+            shortcut: shortcutLabel(platform, "B", { mod: true, shift: true }),
+            onSelect: onToggleWorkspacePanelShell,
+          },
+        ]
+      : []),
+    { label: "Close Window", onSelect: () => window.close() },
+  ];
+  const helpMenuItems: WindowMenuItem[] = [
+    ...(onOpenCommandPalette
+      ? [{ label: "Command Palette...", shortcut: shortcutLabel(platform, "K"), onSelect: onOpenCommandPalette }]
+      : []),
+    { label: "Settings...", shortcut: shortcutLabel(platform, ","), onSelect: onOpenSettings },
+    { label: "Restart Engine", onSelect: onRestart },
+  ];
 
   if (isWindowTopBar) {
     return (
-      <header className="drag-region grid h-12 shrink-0 select-none grid-cols-3 items-center gap-3 border-b border-border/70 bg-background/95 pl-2 pr-44 text-muted-foreground">
+      <header
+        className={cn(
+          "drag-region grid h-12 shrink-0 select-none grid-cols-3 items-center gap-3 border-b border-border/70 bg-background/95 pl-2 text-muted-foreground",
+          platform === "win32" ? "pr-44" : "pr-3",
+        )}
+      >
         <div className="flex min-w-0 items-center gap-2">
           <Button
             variant="ghost"
@@ -176,49 +245,69 @@ export function TopBar({
           >
             <HugeiconsIcon icon={LayoutAlignLeftIcon} strokeWidth={1.7} />
           </Button>
-          <nav className="no-drag flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
-            <WindowMenuButton
-              label="File"
-              items={[
-                { label: "New project", onSelect: onNewProject },
-                { label: "New thread", onSelect: onNewThread },
-                { label: "Settings", onSelect: onOpenSettings },
-              ]}
-            />
-            <WindowMenuButton label="Edit" items={[{ label: "No edit actions available", disabled: true }]} />
+          <nav
+            className="no-drag flex min-w-0 items-center gap-1 text-sm text-muted-foreground"
+            aria-label="Window menu"
+          >
+            <WindowMenuButton label="File" items={fileMenuItems} />
+            <WindowMenuButton label="Edit" items={editMenuItems} />
             <WindowMenuButton label="View" items={viewMenuItems} />
-            <WindowMenuButton
-              label="Window"
-              items={[{ label: "Window controls use the system buttons", disabled: true }]}
-            />
-            <WindowMenuButton label="Help" items={[{ label: "Settings", onSelect: onOpenSettings }]} />
+            <WindowMenuButton label="Window" items={windowMenuItems} />
+            <WindowMenuButton label="Help" items={helpMenuItems} />
           </nav>
         </div>
-        <h1 className="drag-region flex min-w-0 items-center justify-center gap-1.5 text-sm" title={breadcrumbTitle}>
-          {remoteWorkspace && <Cloud className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-          <span className="max-w-[45%] shrink-0 truncate font-medium text-muted-foreground">{activeFolderLabel}</span>
-          <span className="shrink-0 text-muted-foreground/55" aria-hidden="true">
-            /
-          </span>
-          <span className="min-w-0 truncate font-semibold text-foreground">{threadTitle(thread)}</span>
-        </h1>
+        <div className="flex min-w-0 items-center justify-center">
+          {isFullPageWindowTopBar ? (
+            <h1 className="truncate text-sm font-semibold capitalize text-foreground">{pageTitle}</h1>
+          ) : sidebarOpen ? (
+            <h1
+              className="drag-region flex min-w-0 max-w-full items-center justify-center gap-1.5 text-sm"
+              title={breadcrumbTitle}
+            >
+              {remoteWorkspace && <Cloud className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+              <span className="max-w-[40%] shrink-0 truncate font-medium text-muted-foreground">
+                {activeFolderLabel}
+              </span>
+              <span className="shrink-0 text-muted-foreground/55" aria-hidden="true">
+                /
+              </span>
+              <span className="min-w-0 truncate font-semibold text-foreground">{threadTitle(thread)}</span>
+              <GoalBreadcrumb goal={goal} threadId={thread?.id} constrain />
+            </h1>
+          ) : (
+            <CollapsedBreadcrumb
+              thread={thread}
+              goal={goal}
+              threads={threads}
+              folders={folders}
+              activeFolder={activeFolder}
+              activeFolderPath={activeFolderPath}
+              onSelectFolder={onSelectFolder}
+              onSelectThread={onSelectThread}
+            />
+          )}
+        </div>
         <div className="flex min-w-0 items-center justify-end gap-2">
-          {remoteWorkspace && status.state === "ready" && (
+          {!isFullPageWindowTopBar && remoteWorkspace && status.state === "ready" && (
             <RemoteRunnerPopover
               key={remoteWorkspace.workspaceId}
               remoteWorkspace={remoteWorkspace}
               onOpenBrowserPreview={onOpenBrowserPreview}
             />
           )}
-          {subagentsSummary && subagentsSummary.total > 0 && <SubagentsAction {...subagentsSummary} />}
-          {reviewChanges && <ReviewChangesAction {...reviewChanges} />}
-          {thread && status.state === "ready" && <ThreadCostPopover key={thread.id} threadId={thread.id} />}
+          {!isFullPageWindowTopBar && subagentsSummary && subagentsSummary.total > 0 && (
+            <SubagentsAction {...subagentsSummary} />
+          )}
+          {!isFullPageWindowTopBar && reviewChanges && <ReviewChangesAction {...reviewChanges} />}
+          {!isFullPageWindowTopBar && thread && status.state === "ready" && (
+            <ThreadCostPopover key={thread.id} threadId={thread.id} />
+          )}
           {(status.state === "error" || status.state === "stopped") && (
             <Button variant="outline" size="sm" onClick={onRestart}>
               Restart
             </Button>
           )}
-          {workspacePanelToggleVisible && (
+          {!isFullPageWindowTopBar && workspacePanelToggleVisible && (
             <WorkspacePanelToggleButton
               open={workspacePanelOpen}
               className={cn("size-7 rounded-full [&_svg]:size-4", extensionSidebarVisible && "mr-12")}
@@ -271,7 +360,7 @@ export function TopBar({
               >
                 {threadTitle(thread)}
               </span>
-              <GoalBreadcrumb goal={goal} constrain />
+              <GoalBreadcrumb goal={goal} threadId={thread?.id} constrain />
             </span>
           </h1>
         ) : (
@@ -344,6 +433,7 @@ export function WorkspacePanelToggleButton({
 
 type WindowMenuItem = {
   label: string;
+  shortcut?: string;
   disabled?: boolean;
   onSelect?: () => void;
 };
@@ -360,10 +450,11 @@ function WindowMenuButton({ label, items }: { label: string; items: WindowMenuIt
             <DropdownMenuItem
               key={item.label}
               disabled={item.disabled}
-              className="h-8 rounded-md text-sm disabled:opacity-50"
+              className="flex h-8 items-center justify-between gap-3 rounded-md text-sm disabled:opacity-50"
               onSelect={() => item.onSelect?.()}
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.shortcut ? <span className="text-xs text-muted-foreground">{item.shortcut}</span> : null}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
@@ -470,7 +561,7 @@ function CollapsedBreadcrumb({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <GoalBreadcrumb goal={goal} constrain />
+      <GoalBreadcrumb goal={goal} threadId={thread?.id} constrain />
     </div>
   );
 }
@@ -478,10 +569,17 @@ function CollapsedBreadcrumb({
 function GoalBreadcrumb({
   constrain = false,
   goal,
+  threadId,
 }: {
   constrain?: boolean;
   goal?: RoderThreadGoal | null;
+  threadId?: string;
 }): React.JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   if (!goal) {
     return null;
   }
@@ -489,22 +587,134 @@ function GoalBreadcrumb({
   if (!label) {
     return null;
   }
+  const effectiveThreadId = threadId || goal.threadId;
+
+  function handleOpenChange(nextOpen: boolean): void {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      setDraft(label);
+      setError(null);
+    }
+  }
+
+  async function saveGoal(): Promise<void> {
+    const trimmed = draft.trim();
+    if (!trimmed || !effectiveThreadId || saving) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const result = (await window.roderDesktop.request("thread/goal/set", {
+        threadId: effectiveThreadId,
+        objective: trimmed,
+      })) as { goal?: RoderThreadGoal | null } | null;
+      const updatedGoal: RoderThreadGoal = result?.goal ?? {
+        ...goal!,
+        objective: trimmed,
+        updatedAt: new Date().toISOString(),
+      };
+      useRoderStore.setState((state) => ({
+        threadGoalsByThread: {
+          ...state.threadGoalsByThread,
+          [effectiveThreadId]: updatedGoal,
+        },
+      }));
+      setOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function clearGoal(): Promise<void> {
+    if (!effectiveThreadId || saving) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await window.roderDesktop.request("thread/goal/clear", { threadId: effectiveThreadId });
+      useRoderStore.setState((state) => {
+        const { [effectiveThreadId]: _removed, ...rest } = state.threadGoalsByThread;
+        return { threadGoalsByThread: rest };
+      });
+      setOpen(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <>
       <span className="shrink-0 text-muted-foreground/60" aria-hidden="true">
         /
       </span>
-      <span
-        aria-label={`Goal: ${label}`}
-        className={cn(
-          "goal-breadcrumb-indicator font-normal text-muted-foreground",
-          constrain ? "min-w-0 basis-1/3 shrink truncate" : "shrink-0 whitespace-nowrap",
-        )}
-        title={label}
-      >
-        {label}
-      </span>
+      <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+        <PopoverPrimitive.Trigger
+          aria-label={`Goal: ${label}`}
+          title={label}
+          className={cn(
+            "goal-breadcrumb-indicator no-drag inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-normal text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+            constrain ? "min-w-0 max-w-60 shrink truncate" : "shrink-0 whitespace-nowrap",
+          )}
+        >
+          <Target className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </PopoverPrimitive.Trigger>
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Positioner align="start" side="bottom" sideOffset={8} className="z-50">
+            <PopoverPrimitive.Popup className="no-drag w-80 rounded-xl bg-popover p-3 text-base text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-foreground">Thread goal</span>
+                <span className="rounded-md bg-muted/50 px-1.5 py-0.5 text-xs capitalize text-muted-foreground">
+                  {goal.status}
+                </span>
+              </div>
+              <form
+                className="mt-2.5 flex flex-col gap-2.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveGoal();
+                }}
+              >
+                <input
+                  type="text"
+                  aria-label="Thread goal objective"
+                  value={draft}
+                  disabled={saving}
+                  onChange={(event) => setDraft(event.currentTarget.value)}
+                  className="h-8 w-full rounded-lg bg-background px-2.5 text-base text-foreground ring-1 ring-border/70 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                {error ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {error}
+                  </p>
+                ) : null}
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={saving}
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => void clearGoal()}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Clear goal
+                  </Button>
+                  <Button type="submit" size="sm" disabled={saving || !draft.trim()}>
+                    Save
+                  </Button>
+                </div>
+              </form>
+            </PopoverPrimitive.Popup>
+          </PopoverPrimitive.Positioner>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
     </>
   );
 }

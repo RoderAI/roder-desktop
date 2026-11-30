@@ -6,6 +6,7 @@ export type AppCommand =
   | "openSettings"
   | "openBrowser"
   | "openFileSearch"
+  | "openCommandPalette"
   | "checkForUpdates";
 
 export type ShortcutInput = {
@@ -40,6 +41,13 @@ export function isOpenFileSearchShortcutInput(
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   return isShortcutInputForKey(input, "p", "KeyP", platform);
+}
+
+export function isOpenCommandPaletteShortcutInput(
+  input: ShortcutInput,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return isShortcutInputForKey(input, "k", "KeyK", platform);
 }
 
 function isShortcutInputForKey(input: ShortcutInput, key: string, code: string, platform: NodeJS.Platform): boolean {
@@ -96,6 +104,16 @@ export function installOpenFileSearchShortcut(webContents: WebContents, onOpenFi
   });
 }
 
+export function installOpenCommandPaletteShortcut(webContents: WebContents, onOpenCommandPalette: () => void): void {
+  webContents.on("before-input-event", (event, input) => {
+    if (!isOpenCommandPaletteShortcutInput(input)) {
+      return;
+    }
+    event.preventDefault();
+    onOpenCommandPalette();
+  });
+}
+
 export function createApplicationMenuTemplate(
   onCommand: (command: AppCommand) => void,
   platform: NodeJS.Platform = process.platform,
@@ -126,6 +144,12 @@ export function createApplicationMenuTemplate(
         label: "Find File...",
         accelerator: "CommandOrControl+P",
         click: () => onCommand("openFileSearch"),
+      },
+      {
+        id: "command-palette",
+        label: "Command Palette...",
+        accelerator: "CommandOrControl+K",
+        click: () => onCommand("openCommandPalette"),
       },
       ...(platform === "darwin" ? [] : [{ type: "separator" } as const, settingsItem]),
       { type: "separator" },

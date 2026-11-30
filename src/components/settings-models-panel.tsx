@@ -54,7 +54,9 @@ export function ModelsSettingsPanel(): React.JSX.Element {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
         <div>
-          <div id="utility-model-label" className="text-base font-medium">Utility model</div>
+          <div id="utility-model-label" className="text-base font-medium">
+            Utility model
+          </div>
           <p id="utility-model-help" className="mt-1 text-base text-muted-foreground">
             Creates a short sidebar title from the opening message. Automatic may use another configured provider.
           </p>
@@ -68,7 +70,11 @@ export function ModelsSettingsPanel(): React.JSX.Element {
             <SelectValue />
           </SelectTrigger>
           <SelectContent className="max-h-72 overflow-y-auto">
-            {utilityOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+            {utilityOptions.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -96,7 +102,9 @@ export function ModelsSettingsPanel(): React.JSX.Element {
         <div className="divide-y divide-border">
           {grouped.map((group) => (
             <section key={group.provider} className="px-5 py-4">
-              <h2 className="mb-2 text-base font-medium text-muted-foreground">{providerName(group.provider)}</h2>
+              <h2 className="mb-2 text-base font-medium text-muted-foreground">
+                {formatModelGroupHeading(group.provider)}
+              </h2>
               <div className="space-y-1">
                 {group.models.map((model) => {
                   const key = modelKey(model);
@@ -178,6 +186,16 @@ function VisibilitySwitch({ checked, disabled }: { checked: boolean; disabled: b
       />
     </span>
   );
+}
+
+function formatModelGroupHeading(provider: string): string {
+  const normalized = provider.trim().toLowerCase();
+  if (normalized === "claude-code") return "Claude Code";
+  if (normalized === "roder-cloud") return "Roder Cloud";
+  if (normalized === "opencode-go") return "OpenCode Go";
+  if (normalized === "xiaomi-mimo") return "Xiaomi MiMo";
+  if (normalized === "kimi-code") return "Kimi Code";
+  return providerName(provider);
 }
 
 function filterModels(models: RoderModel[], query: string): RoderModel[] {

@@ -3,7 +3,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FullDiskAccessCard } from "@/components/full-disk-access-card";
 import { MacComputerUsePermissionCard } from "@/components/macos-computer-use-permissions";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   useComputerUseStore,
   type ComputerUseDomainList,
@@ -51,6 +60,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   const [chrome, setChrome] = useState<ChromeStatus>(defaultChromeStatus);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function refreshChrome(): Promise<void> {
@@ -84,7 +94,9 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   // Real connection status: prefer roder's `chrome/status.connected`, fall back
   // to the live bridge running + client count when chrome/status is unavailable.
   const connected = chrome.connected || (bridge?.state === "running" && bridge.clientCount > 0);
-  const enabled = chrome.enabled || bridge?.state === "running";
+  // Keep the switch unchecked while unpaired unless chrome/enable was explicitly enabled.
+  const enabled = chrome.enabled || connected;
+  const bridgeRunning = bridge?.state === "running";
 
   async function setEnabled(next: boolean): Promise<void> {
     setBusy(true);
@@ -113,10 +125,8 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
     }
   }
 
-  async function remove(): Promise<void> {
-    if (!window.confirm("Remove the Roder Chrome extension connection? You can reconnect it at any time.")) {
-      return;
-    }
+  async function removeConfirmed(): Promise<void> {
+    setConfirmRemoveOpen(false);
     setBusy(true);
     setError(null);
     try {
@@ -132,14 +142,39 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
 
   if (view === "chrome") {
     return (
-      <ChromeDetailScreen
-        connected={connected}
-        busy={busy}
-        error={error ?? chrome.lastError ?? null}
-        onBack={() => setView("overview")}
-        onReinstall={() => void reinstall()}
-        onRemove={() => void remove()}
-      />
+      <>
+        <ChromeDetailScreen
+          connected={connected}
+          busy={busy}
+          error={error ?? chrome.lastError ?? null}
+          onBack={() => setView("overview")}
+          onReinstall={() => void reinstall()}
+          onRemove={() => setConfirmRemoveOpen(true)}
+        />
+        <Dialog open={confirmRemoveOpen} onOpenChange={setConfirmRemoveOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Remove Chrome extension connection?</DialogTitle>
+              <DialogDescription>
+                Remove the Roder Chrome extension connection? You can reconnect it at any time.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => setConfirmRemoveOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={busy}
+                onClick={() => void removeConfirmed()}
+              >
+                Remove
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </>
     );
   }
 
@@ -147,6 +182,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
     <ComputerUseOverviewScreen
       connected={connected}
       enabled={enabled}
+      bridgeRunning={bridgeRunning}
       loading={loading}
       busy={busy}
       error={error}
@@ -159,6 +195,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
 function ComputerUseOverviewScreen({
   connected,
   enabled,
+  bridgeRunning,
   loading,
   busy,
   error,
@@ -167,6 +204,7 @@ function ComputerUseOverviewScreen({
 }: {
   connected: boolean;
   enabled: boolean;
+  bridgeRunning: boolean;
   loading: boolean;
   busy: boolean;
   error: string | null;
@@ -179,7 +217,7 @@ function ComputerUseOverviewScreen({
     ? "Checking connection…"
     : connected
       ? "Connected to browser extension for additional control"
-      : enabled
+      : enabled || bridgeRunning
         ? "Extension not paired"
         : "Not connected";
 
@@ -224,10 +262,10 @@ function ComputerUseOverviewScreen({
                 Manage
               </Button>
               <Switch
-                ariaLabel="Enable Google Chrome computer use"
+                aria-label="Enable Google Chrome computer use"
                 checked={enabled}
                 disabled={busy || loading}
-                onChange={onToggleEnabled}
+                onCheckedChange={onToggleEnabled}
               />
             </div>
           </div>
@@ -533,38 +571,5 @@ function DomainListCard({
         </ul>
       )}
     </section>
-  );
-}
-
-function Switch({
-  ariaLabel,
-  checked,
-  disabled,
-  onChange,
-}: {
-  ariaLabel: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      aria-pressed={checked}
-      disabled={disabled}
-      className={cn(
-        "relative h-6 w-10 shrink-0 overflow-hidden rounded-full transition-colors disabled:opacity-50",
-        checked ? "bg-primary" : "bg-muted",
-      )}
-      onClick={() => onChange(!checked)}
-    >
-      <span
-        className={cn(
-          "absolute left-0 top-1 size-4 rounded-full bg-white transition-transform",
-          checked ? "translate-x-5" : "translate-x-1",
-        )}
-      />
-    </button>
   );
 }

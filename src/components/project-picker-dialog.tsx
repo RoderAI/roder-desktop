@@ -14,6 +14,7 @@ import { Fragment, useId, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { useMountEffect } from "@/hooks/use-mount-effect";
+import { shortcutLabel } from "@/lib/platform-shortcuts";
 import {
   buildProjectPickerRows,
   deviceDisplayName,
@@ -537,10 +538,6 @@ function KeyHint({ keys, label }: { keys: React.ReactNode[]; label: string }): R
 
 function rowElementId(listId: string, index: number): string {
   return `${listId}-option-${index}`;
-}
-
-function shortcutLabel(platform: string, key: string): string {
-  return platform === "darwin" ? `⌘${key}` : `Ctrl ${key}`;
 }
 
 function deepRootLabel(homeDir: string): string {
