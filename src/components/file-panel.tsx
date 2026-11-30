@@ -1,10 +1,15 @@
 import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FilePanelSidebar, filePanelSidebarState } from "@/components/file-panel/file-panel-sidebar";
 import { OpenFileTabs } from "@/components/file-panel/file-panel-tabs";
-import { FileViewer } from "@/components/file-panel/file-viewer";
+import { FileViewer, type FileViewerLineHighlight } from "@/components/file-panel/file-viewer";
 import { useFilePanelSearch } from "@/components/file-panel/use-file-panel-search";
 import { useOpenFileTabs } from "@/components/file-panel/use-open-file-tabs";
+import {
+  consumePendingOpenFileIntent,
+  RODER_OPEN_FILE_PANEL_EVENT,
+  type OpenFilePanelEventDetail,
+} from "@/components/markdown-link";
 import { Button } from "@/components/ui/button";
 import { useMountEffect } from "@/hooks/use-mount-effect";
 import { useFilePanelTree } from "@/hooks/use-file-panel-tree";
@@ -12,9 +17,12 @@ import { isRemoteWorkspaceId } from "@/lib/cloud-machines";
 import {
   filePanelDirectoryChain,
   filePanelRootItems,
+  filePanelSelectionKey,
   filePanelTreePathForIndexedPath,
   filePanelWorkspaceFilesAvailable,
   filePanelWorkspaceKey,
+  isWithinRoot,
+  normalizeRelativePath,
   type FilePanelIndexedPath,
   type FilePanelSelectionIntent,
 } from "@/lib/file-panel";
@@ -23,13 +31,122 @@ import type { WorkspaceRoot } from "@/types/roder";
 
 export { FileMarkdownPreview } from "@/components/file-panel/file-viewer";
 
+export type FilePanelLineSelectionIntent = FilePanelSelectionIntent & {
+  line?: number;
+  endLine?: number;
+};
+
 export type FilePanelProps = {
   workspaceId: string;
   roots: WorkspaceRoot[];
   selectedRootId: string;
   appServerMethods: string[];
-  selectionIntent?: FilePanelSelectionIntent | null;
+  selectionIntent?: FilePanelLineSelectionIntent | null;
 };
+
+type CachedOpenFileEvent = OpenFilePanelEventDetail & { id: number };
+
+let cachedOpenFileEventSeq = 0;
+let cachedOpenFileEvent: CachedOpenFileEvent | null = null;
+let installedModuleOpenFileListener = false;
+
+function ensureModuleOpenFileListener(): void {
+  if (installedModuleOpenFileListener) {
+    return;
+  }
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    return;
+  }
+  installedModuleOpenFileListener = true;
+  window.addEventListener(RODER_OPEN_FILE_PANEL_EVENT, (event: Event) => {
+    const detail = (event as CustomEvent<OpenFilePanelEventDetail | undefined>).detail;
+    if (!detail || typeof detail.path !== "string" || !detail.path.trim()) {
+      return;
+    }
+    cachedOpenFileEvent = {
+      id: (cachedOpenFileEventSeq += 1),
+      path: detail.path,
+      ...(detail.line !== undefined ? { line: detail.line } : {}),
+      ...(detail.endLine !== undefined ? { endLine: detail.endLine } : {}),
+    };
+  });
+}
+
+ensureModuleOpenFileListener();
+
+export function cachePendingOpenFilePanelEvent(detail: OpenFilePanelEventDetail): void {
+  cachedOpenFileEvent = {
+    id: (cachedOpenFileEventSeq += 1),
+    path: detail.path,
+    ...(detail.line !== undefined ? { line: detail.line } : {}),
+    ...(detail.endLine !== undefined ? { endLine: detail.endLine } : {}),
+  };
+}
+
+export function clearCachedOpenFilePanelEvent(): void {
+  cachedOpenFileEvent = null;
+}
+
+export function resolveWorkspaceFilePath(
+  rawPath: string,
+  roots: readonly WorkspaceRoot[],
+): FilePanelIndexedPath | null {
+  if (!rawPath.trim() || roots.length === 0) {
+    return null;
+  }
+  let candidate = rawPath.trim();
+  if (/^file:/iu.test(candidate)) {
+    try {
+      const parsed = new URL(candidate);
+      candidate = decodeURIComponent(parsed.pathname);
+    } catch {
+      return null;
+    }
+  }
+  candidate = candidate.replaceAll("\\", "/");
+  if (/^\/[a-zA-Z]:\//u.test(candidate)) {
+    candidate = candidate.slice(1);
+  }
+
+  const isAbsolute = candidate.startsWith("/") || /^[a-zA-Z]:\//u.test(candidate);
+  if (isAbsolute) {
+    const normalizedAbsolute = candidate.replace(/\/+$/u, "");
+    const matchingRoots = roots
+      .map((root) => ({ root, normalizedRootPath: root.path.replaceAll("\\", "/").replace(/\/+$/u, "") }))
+      .filter(({ normalizedRootPath }) => isWithinRoot(normalizedRootPath, normalizedAbsolute))
+      .toSorted((left, right) => right.normalizedRootPath.length - left.normalizedRootPath.length);
+    const match = matchingRoots[0];
+    if (!match) {
+      return null;
+    }
+    const relativePath = normalizeRelativePath(normalizedAbsolute.slice(match.normalizedRootPath.length));
+    if (!relativePath || relativePath === ".." || relativePath.startsWith("../")) {
+      return null;
+    }
+    return { rootId: match.root.id, relativePath, kind: "file" };
+  }
+
+  const normalized = normalizeRelativePath(candidate);
+  if (!normalized || normalized === ".." || normalized.startsWith("../")) {
+    return null;
+  }
+
+  if (roots.length > 1) {
+    const slashIndex = normalized.indexOf("/");
+    if (slashIndex > 0) {
+      const prefix = normalized.slice(0, slashIndex);
+      const matchedByName = roots.find((root) => root.name === prefix);
+      if (matchedByName) {
+        const relativePath = normalizeRelativePath(normalized.slice(slashIndex + 1));
+        if (relativePath && relativePath !== ".." && !relativePath.startsWith("../")) {
+          return { rootId: matchedByName.id, relativePath, kind: "file" };
+        }
+      }
+    }
+  }
+
+  return { rootId: roots[0].id, relativePath: normalized, kind: "file" };
+}
 
 export function FilePanel({
   workspaceId,
@@ -54,6 +171,10 @@ export function FilePanel({
   );
 }
 
+type LineHighlightTarget = FileViewerLineHighlight & {
+  tabKey: string;
+};
+
 function FilePanelSession({
   workspaceId,
   roots,
@@ -63,11 +184,13 @@ function FilePanelSession({
   workspaceId: string;
   roots: WorkspaceRoot[];
   filesystemAvailable: boolean;
-  selectionIntent: FilePanelSelectionIntent | null;
+  selectionIntent: FilePanelLineSelectionIntent | null;
 }): React.JSX.Element {
   const { state, refresh, loadDirectory } = useFilePanelTree({ workspaceId, roots, available: filesystemAvailable });
   const rootItems = filePanelRootItems(roots);
   const [expandedTreePaths, setExpandedTreePaths] = useState<string[]>([]);
+  const [lineHighlightTarget, setLineHighlightTarget] = useState<LineHighlightTarget | null>(null);
+  const lineHighlightSeqRef = useRef(0);
   const fileSearch = useFilePanelSearch({ workspaceId, filesystemAvailable });
   const fileTabs = useOpenFileTabs({ workspaceId, rootItems });
   const visibleIndexedPaths = fileSearch.searching ? fileSearch.searchState.indexedPaths : state.indexedPaths;
@@ -85,13 +208,76 @@ function FilePanelSession({
     void loadDirectoryChain(directoryChain, loadDirectory);
   }
 
+  function openFileWithOptionalLine(indexedPath: FilePanelIndexedPath, line?: number, endLine?: number): void {
+    fileTabs.openFile(indexedPath);
+    const tabKey = filePanelSelectionKey({ rootId: indexedPath.rootId, relativePath: indexedPath.relativePath });
+    if (line !== undefined && Number.isSafeInteger(line) && line >= 1) {
+      lineHighlightSeqRef.current += 1;
+      setLineHighlightTarget({
+        tabKey,
+        line,
+        ...(endLine !== undefined && endLine >= line ? { endLine } : {}),
+        requestId: lineHighlightSeqRef.current,
+      });
+    } else {
+      setLineHighlightTarget((current) => (current?.tabKey === tabKey ? null : current));
+    }
+  }
+
+  const handleOpenFileDetail = useEffectEvent((detail: OpenFilePanelEventDetail): void => {
+    const resolved = resolveWorkspaceFilePath(detail.path, roots);
+    if (!resolved) {
+      return;
+    }
+    openFileWithOptionalLine(resolved, detail.line, detail.endLine);
+  });
+
+  useEffect(() => {
+    ensureModuleOpenFileListener();
+    const pendingFromLink = consumePendingOpenFileIntent();
+    const pendingFromEvent = cachedOpenFileEvent;
+    cachedOpenFileEvent = null;
+    const initialIntent = pendingFromLink ?? pendingFromEvent;
+    if (initialIntent) {
+      handleOpenFileDetail(initialIntent);
+    }
+
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return;
+    }
+
+    function onOpenFilePanelEvent(event: Event): void {
+      const detail = (event as CustomEvent<OpenFilePanelEventDetail | undefined>).detail;
+      if (!detail || typeof detail.path !== "string" || !detail.path.trim()) {
+        return;
+      }
+      consumePendingOpenFileIntent();
+      cachedOpenFileEvent = null;
+      handleOpenFileDetail(detail);
+    }
+
+    window.addEventListener(RODER_OPEN_FILE_PANEL_EVENT, onOpenFilePanelEvent);
+    return () => {
+      window.removeEventListener(RODER_OPEN_FILE_PANEL_EVENT, onOpenFilePanelEvent);
+    };
+  }, []);
+
+  const activeLineHighlight: FileViewerLineHighlight | null =
+    lineHighlightTarget && lineHighlightTarget.tabKey === fileTabs.activeTabKey
+      ? {
+          line: lineHighlightTarget.line,
+          endLine: lineHighlightTarget.endLine,
+          requestId: lineHighlightTarget.requestId,
+        }
+      : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
       {selectionIntent && (
         <FilePanelSelectionIntentConsumer
           key={selectionIntent.id}
           intent={selectionIntent}
-          onOpenFile={fileTabs.openFile}
+          onOpenFile={openFileWithOptionalLine}
           onOpenDirectory={openDirectory}
         />
       )}
@@ -138,12 +324,17 @@ function FilePanelSession({
             search={fileSearch.search}
             state={sidebarState}
             directoryErrorCount={directoryErrorCount}
-            onOpenFile={fileTabs.openFile}
+            onOpenFile={(indexedPath) => openFileWithOptionalLine(indexedPath)}
             onOpenDirectory={openDirectory}
             expandedTreePaths={expandedTreePaths}
           />
         </aside>
-        <FileViewer state={fileTabs.viewState} onMarkdownViewModeChange={fileTabs.setActiveFileMarkdownViewMode} />
+        <FileViewer
+          state={fileTabs.viewState}
+          lineHighlight={activeLineHighlight}
+          onClearLineHighlight={() => setLineHighlightTarget(null)}
+          onMarkdownViewModeChange={fileTabs.setActiveFileMarkdownViewMode}
+        />
       </div>
     </div>
   );
@@ -154,8 +345,8 @@ function FilePanelSelectionIntentConsumer({
   onOpenFile,
   onOpenDirectory,
 }: {
-  intent: FilePanelSelectionIntent;
-  onOpenFile: (indexedPath: FilePanelIndexedPath) => void;
+  intent: FilePanelLineSelectionIntent;
+  onOpenFile: (indexedPath: FilePanelIndexedPath, line?: number, endLine?: number) => void;
   onOpenDirectory: (indexedPath: FilePanelIndexedPath) => void;
 }): null {
   useMountEffect(() => {
@@ -163,7 +354,7 @@ function FilePanelSelectionIntentConsumer({
       onOpenDirectory(intent.indexedPath);
       return;
     }
-    onOpenFile(intent.indexedPath);
+    onOpenFile(intent.indexedPath, intent.line, intent.endLine);
   });
   return null;
 }

@@ -7,7 +7,12 @@ import {
   type Components,
   type StreamdownProps,
 } from "streamdown";
-import { MarkdownLink } from "@/components/markdown-link";
+import {
+  encodeInternalFileLinkHref,
+  MarkdownLink,
+  parseFileLinkTarget,
+  parseInlineCodeFileReference,
+} from "@/components/markdown-link";
 import { MarkdownShellBlock } from "@/components/markdown-shell-block";
 import { markUnclosedShellFences, previewShellPrefix } from "@/lib/markdown-shell-fences";
 import { createSkillTokenRehypePlugin, SkillTokenPill, skillNameFromExactToken } from "@/components/skill-token-pill";
@@ -39,21 +44,10 @@ type HastNode = {
   children?: HastNode[];
 };
 
-function decodeFileHrefTitle(href: string): string | null {
-  try {
-    const parsed = new URL(href);
-    if (parsed.protocol !== "file:") {
-      return null;
-    }
-    const path = decodeURIComponent(parsed.pathname);
-    const hash = parsed.hash.replace(/^#/u, "");
-    return hash ? `${path}#${hash}` : path;
-  } catch {
-    return null;
-  }
-}
-
-function rewriteFileLinks(node: HastNode): void {
+function rewriteFileLinks(
+  node: HastNode,
+  context: { insideLink: boolean; insidePre: boolean } = { insideLink: false, insidePre: false },
+): void {
   if (!node.children) {
     return;
   }
@@ -61,38 +55,60 @@ function rewriteFileLinks(node: HastNode): void {
     const child = node.children[index];
     if (child.type === "element" && child.tagName === "a") {
       const href = typeof child.properties?.href === "string" ? child.properties.href : "";
-      const fileTitle = href.toLowerCase().startsWith("file:") ? decodeFileHrefTitle(href) : null;
-      if (fileTitle !== null) {
-        const inner = child.children ?? [];
-        const singleChild = inner.length === 1 ? inner[0] : null;
-        if (singleChild && singleChild.type === "element" && singleChild.tagName === "code") {
-          node.children[index] = {
-            ...singleChild,
-            properties: { ...singleChild.properties, title: fileTitle },
-          };
-        } else {
-          node.children[index] = {
-            type: "element",
-            tagName: "code",
-            properties: { title: fileTitle },
-            children: inner,
-          };
-        }
+      const fileTarget = parseFileLinkTarget(href);
+      if (fileTarget) {
+        node.children[index] = {
+          ...child,
+          properties: {
+            ...child.properties,
+            href: encodeInternalFileLinkHref(fileTarget),
+            title: fileTarget.displayTitle,
+          },
+        };
+      }
+      rewriteFileLinks(node.children[index], { insideLink: true, insidePre: context.insidePre });
+      continue;
+    }
+
+    if (
+      !context.insideLink &&
+      !context.insidePre &&
+      child.type === "element" &&
+      child.tagName === "code" &&
+      child.children?.length === 1 &&
+      child.children[0]?.type === "text" &&
+      typeof child.children[0].value === "string"
+    ) {
+      const fileTarget = parseInlineCodeFileReference(child.children[0].value);
+      if (fileTarget) {
+        node.children[index] = {
+          type: "element",
+          tagName: "a",
+          properties: {
+            href: encodeInternalFileLinkHref(fileTarget),
+            title: fileTarget.displayTitle,
+          },
+          children: [child],
+        };
         continue;
       }
     }
-    rewriteFileLinks(child);
+
+    rewriteFileLinks(child, {
+      insideLink: context.insideLink,
+      insidePre: context.insidePre || (child.type === "element" && child.tagName === "pre"),
+    });
   }
 }
 
-function fileLinksToCodeRehypePlugin() {
+function fileLinksRehypePlugin() {
   return function transform(tree: HastNode): void {
     rewriteFileLinks(tree);
   };
 }
 
 const safeRehypePlugins: NonNullable<StreamdownProps["rehypePlugins"]> = [
-  fileLinksToCodeRehypePlugin,
+  fileLinksRehypePlugin,
   defaultRehypePlugins.sanitize,
   [
     harden,

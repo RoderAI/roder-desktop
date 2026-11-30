@@ -730,7 +730,7 @@ function BoardWorkBar({
     <div className="mt-2 rounded-lg bg-muted/30 px-2.5 py-1.5 ring-1 ring-border/55">
       <div className="flex flex-wrap items-center gap-1.5 text-sm">
         {workStatus === "completed" ? (
-          <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-tone-success-fg" />
         ) : (
           <SwarmStatusDot status={workStatusToIssueStatus(workStatus)} />
         )}

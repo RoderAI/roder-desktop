@@ -389,14 +389,231 @@ export type ModelListResult = {
   models: RoderModel[];
 };
 
+export type HostedWebSearchMode = "disabled" | "cached" | "live";
+
+export type WebSearchProviderStatus = {
+  id: string;
+  enabled: boolean;
+  configured: boolean;
+  active: boolean;
+};
+
+export type WebSearchSettings = {
+  mode: HostedWebSearchMode;
+  external_enabled?: boolean;
+  external_provider?: string | null;
+  providers?: WebSearchProviderStatus[];
+};
+
+export type SearchIndexSettings = {
+  enabled: boolean;
+};
+
+export type ShellSettings = {
+  shell: string;
+  options: string[];
+};
+
 export type SettingsGetResult = {
+  model_context_window?: number | null;
+  web_search?: WebSearchSettings;
+  search_index?: SearchIndexSettings;
+  shell?: ShellSettings;
+  default_backend?: string;
   default_provider: string;
   default_model: string;
   default_reasoning: string;
   default_mode: PolicyMode;
   agent_swarm_mode?: boolean;
   agentSwarmMode?: boolean;
+  ultra_mode?: boolean;
+  file_backed_dynamic_context?: boolean;
 };
+
+export type SettingsSetWebSearchResult = {
+  web_search: WebSearchSettings;
+};
+
+export type SettingsSetSearchIndexResult = {
+  search_index: SearchIndexSettings;
+};
+
+export type SettingsSetShellResult = {
+  shell: ShellSettings;
+};
+
+export type SettingsSetFileBackedDynamicContextResult = {
+  enabled: boolean;
+};
+
+export type SettingsSetModelContextWindowResult = {
+  model_context_window: number | null;
+  config_path: string;
+};
+
+export type SearchIndexStatusState = "disabled" | "missing" | "building" | "ready" | "stale" | "failed" | "cleared";
+
+export type SearchIndexStatus = {
+  state: SearchIndexStatusState;
+  enabled: boolean;
+  workspace: string;
+  storeDir: string;
+  indexVersion?: string | null;
+  documentCount?: number | null;
+  indexBytes?: number | null;
+  buildTimeMs?: number | null;
+  stale: boolean;
+  message?: string | null;
+};
+
+export type SearchIndexStatusResult = {
+  status: SearchIndexStatus;
+};
+
+export type ChromePermissionMode = "observe" | "assist" | "control";
+
+export type ReviewTarget =
+  | { kind: "uncommittedChanges" }
+  | { kind: "baseBranch"; branch: string }
+  | { kind: "commit"; sha: string; title?: string }
+  | { kind: "custom"; instructions: string };
+
+export type ReviewDelivery = "inline" | "detached";
+
+export type ReviewPriority = "p0" | "p1" | "p2" | "p3";
+
+export type ReviewFinding = {
+  title: string;
+  body: string;
+  confidenceScore?: number | null;
+  priority: ReviewPriority;
+  codeLocation: {
+    absoluteFilePath: string;
+    lineRange: {
+      start: number;
+      end: number;
+    };
+  };
+};
+
+export type ReviewOutput = {
+  findings: ReviewFinding[];
+  overallCorrectness?: string | null;
+  overallExplanation?: string | null;
+  overallConfidenceScore?: number | null;
+};
+
+export type ReviewDestination = {
+  publisherId?: string;
+  target?: string;
+  options?: Record<string, unknown>;
+};
+
+export type ReviewPublishSkip = {
+  findingIndex: number;
+  reason: string;
+};
+
+export type ReviewPublishResult = {
+  publisherId: string;
+  url?: string | null;
+  publishedFindings: number;
+  skipped?: ReviewPublishSkip[];
+  payloadPreview?: unknown;
+};
+
+export type ReviewPublisherCapabilities = {
+  inlineComments: boolean;
+  summaryBody: boolean;
+  autodetectDestination: boolean;
+  dryRun: boolean;
+};
+
+export type ReviewPublisherDescriptor = {
+  id: string;
+  displayName: string;
+  capabilities: ReviewPublisherCapabilities;
+};
+
+export type ReviewPublishersListResult = {
+  publishers: ReviewPublisherDescriptor[];
+};
+
+export type ReviewStartParams = {
+  threadId: string;
+  target?: ReviewTarget;
+  delivery?: ReviewDelivery;
+  publish?: ReviewDestination;
+};
+
+export type ReviewStartResult = {
+  turnId: string;
+  reviewId: string;
+  reviewThreadId: string;
+  output?: ReviewOutput | null;
+  published?: ReviewPublishResult | null;
+};
+
+export type ReviewPublishParams = {
+  reviewId: string;
+  publisherId?: string;
+  findingIndexes?: number[];
+  destination?: ReviewDestination;
+  dryRun?: boolean;
+};
+
+export type VcsLineKind = "branch" | "bookmark" | "working_copy" | "revision" | "provider_native" | (string & {});
+
+export type VcsLineOfWork = {
+  id: string;
+  name: string;
+  kind: VcsLineKind;
+};
+
+export type VcsCapabilityState = "supported" | "unsupported" | "partial" | "provider_native";
+
+export type VcsOperation =
+  | "status"
+  | "file_list"
+  | "changes_list"
+  | "changes_read"
+  | "selection"
+  | "snapshot_create"
+  | "restore"
+  | "line_list"
+  | "line_switch"
+  | "sync_fetch"
+  | "sync_pull"
+  | "sync_push";
+
+export type VcsOperationCapability = {
+  operation: VcsOperation;
+  state: VcsCapabilityState;
+  reason?: string | null;
+  providerNamespace?: string | null;
+};
+
+export type VcsStatus = {
+  provider: {
+    id: string;
+    displayName: string;
+  };
+  workspace: {
+    root: string;
+    id?: string | null;
+  };
+  activeLine?: VcsLineOfWork | null;
+  base?: {
+    refName?: string | null;
+    sha?: string | null;
+  } | null;
+  capabilities?: {
+    operations?: VcsOperationCapability[];
+  };
+  changedFileCount: number;
+};
+
+export type VcsSyncOperation = "fetch" | "pull" | "push";
 
 export type ThreadStateResult = {
   mode: PolicyMode;
@@ -961,6 +1178,60 @@ export const roderIpc = {
       rootId: workspace.id,
       paths,
     }) as Promise<VcsOperationResult>,
+  vcsStatus: (workspace: Pick<WorkspaceRoot, "id"> & { workspaceId: string }, options: { providerId?: string } = {}) =>
+    window.roderDesktop.request("vcs/status", {
+      workspaceId: workspace.workspaceId,
+      rootId: workspace.id || undefined,
+      ...(options.providerId ? { providerId: options.providerId } : {}),
+    }) as Promise<VcsStatus>,
+  listVcsLines: (
+    workspace: Pick<WorkspaceRoot, "id"> & { workspaceId: string },
+    options: { providerId?: string } = {},
+  ) =>
+    window.roderDesktop.request("vcs/lines/list", {
+      workspaceId: workspace.workspaceId,
+      rootId: workspace.id || undefined,
+      ...(options.providerId ? { providerId: options.providerId } : {}),
+    }) as Promise<VcsLineOfWork[]>,
+  switchVcsLine: (
+    workspace: Pick<WorkspaceRoot, "id"> & { workspaceId: string },
+    lineId: string,
+    options: { providerId?: string } = {},
+  ) =>
+    window.roderDesktop.request("vcs/lines/switch", {
+      workspaceId: workspace.workspaceId,
+      rootId: workspace.id || undefined,
+      lineId,
+      ...(options.providerId ? { providerId: options.providerId } : {}),
+    }) as Promise<VcsOperationResult>,
+  syncVcs: (
+    workspace: Pick<WorkspaceRoot, "id"> & { workspaceId: string },
+    operation: VcsSyncOperation,
+    options: { providerId?: string } = {},
+  ) =>
+    window.roderDesktop.request("vcs/sync", {
+      workspaceId: workspace.workspaceId,
+      rootId: workspace.id || undefined,
+      operation,
+      ...(options.providerId ? { providerId: options.providerId } : {}),
+    }) as Promise<VcsOperationResult>,
+  startReview: (params: ReviewStartParams) =>
+    window.roderDesktop.request("review/start", {
+      threadId: params.threadId,
+      ...(params.target ? { target: params.target } : {}),
+      ...(params.delivery ? { delivery: params.delivery } : {}),
+      ...(params.publish ? { publish: params.publish } : {}),
+    }) as Promise<ReviewStartResult>,
+  publishReview: (params: ReviewPublishParams) =>
+    window.roderDesktop.request("review/publish", {
+      reviewId: params.reviewId,
+      ...(params.publisherId ? { publisherId: params.publisherId } : {}),
+      ...(params.findingIndexes ? { findingIndexes: params.findingIndexes } : {}),
+      ...(params.destination ? { destination: params.destination } : {}),
+      ...(params.dryRun !== undefined ? { dryRun: params.dryRun } : {}),
+    }) as Promise<ReviewPublishResult>,
+  listReviewPublishers: () =>
+    window.roderDesktop.request("review/publishers/list", {}) as Promise<ReviewPublishersListResult>,
   listWorkflows: (options: { threadId?: string; includeTerminal?: boolean } = {}) =>
     window.roderDesktop.request("workflows/list", {
       ...(options.threadId ? { threadId: options.threadId } : {}),
@@ -995,6 +1266,43 @@ export const roderIpc = {
     }) as Promise<ThreadSetAgentSwarmModeResult>,
   setDefaultMode: (mode: PolicyMode) =>
     window.roderDesktop.request("settings/set_default_mode", { mode }) as Promise<SettingsSetDefaultModeResult>,
+  setWebSearch: (params: { mode: HostedWebSearchMode; externalProvider?: string }) =>
+    window.roderDesktop.request("settings/set_web_search", {
+      mode: params.mode,
+      ...(params.externalProvider ? { external_provider: params.externalProvider } : {}),
+    }) as Promise<SettingsSetWebSearchResult>,
+  setSearchIndex: (enabled: boolean) =>
+    window.roderDesktop.request("settings/set_search_index", { enabled }) as Promise<SettingsSetSearchIndexResult>,
+  setShell: (shell: string) =>
+    window.roderDesktop.request("settings/set_shell", { shell }) as Promise<SettingsSetShellResult>,
+  setFileBackedDynamicContext: (enabled: boolean) =>
+    window.roderDesktop.request("settings/set_file_backed_dynamic_context", {
+      enabled,
+    }) as Promise<SettingsSetFileBackedDynamicContextResult>,
+  setModelContextWindow: (modelContextWindow: number | null) =>
+    window.roderDesktop.request("settings/set_model_context_window", {
+      model_context_window: modelContextWindow,
+    }) as Promise<SettingsSetModelContextWindowResult>,
+  searchIndexStatus: (workspace?: string) =>
+    window.roderDesktop.request(
+      "search_index/status",
+      workspace ? { workspace } : {},
+    ) as Promise<SearchIndexStatusResult>,
+  rebuildSearchIndex: (workspace?: string) =>
+    window.roderDesktop.request(
+      "search_index/rebuild",
+      workspace ? { workspace } : {},
+    ) as Promise<SearchIndexStatusResult>,
+  clearSearchIndex: (workspace?: string) =>
+    window.roderDesktop.request(
+      "search_index/clear",
+      workspace ? { workspace } : {},
+    ) as Promise<SearchIndexStatusResult>,
+  chromeSetMode: (mode: ChromePermissionMode) => window.roderDesktop.request("chrome/setMode", { mode }),
+  chromeListPermissions: (origin?: string) =>
+    window.roderDesktop.request("chrome/permissions/list", origin ? { origin } : {}),
+  chromeUpdatePermissions: (origin: string, perms: Record<string, unknown>) =>
+    window.roderDesktop.request("chrome/permissions/update", { origin, perms }),
   settings: () => window.roderDesktop.request("settings/get", {}) as Promise<SettingsGetResult>,
   listModels: () => window.roderDesktop.request("model/list", {}) as Promise<ModelListResult>,
   listCommands: () => window.roderDesktop.request("commands/list", {}) as Promise<CommandsListResult>,

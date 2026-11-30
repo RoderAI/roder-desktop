@@ -12,6 +12,27 @@ import {
 import { cn } from "@/lib/utils";
 import type { SwarmIssueStatus, SwarmOwnerRole, SwarmOwnerStatus } from "@/types/swarm";
 
+/** Small colored avatar chip that shows owner initials (or an icon) at the 11px type floor. */
+export function OwnerInitialsChip({
+  badgeClass,
+  children,
+}: {
+  badgeClass: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-flex size-5 shrink-0 items-center justify-center rounded-sm font-mono text-xs font-semibold tracking-tight ring-1 ring-inset",
+        badgeClass,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
 export function SwarmStatusDot({
   status,
   className,
@@ -43,13 +64,13 @@ export function SwarmIssueStatusIcon({
   const shared = cn("size-3.5 shrink-0", className);
   switch (status) {
     case "open":
-      return <CircleDashed aria-hidden="true" className={cn(shared, "text-sky-500/85")} />;
+      return <CircleDashed aria-hidden="true" className={cn(shared, "text-tone-info-fg/85")} />;
     case "in_progress":
-      return <CircleDot aria-hidden="true" className={cn(shared, "text-emerald-500")} />;
+      return <CircleDot aria-hidden="true" className={cn(shared, "text-tone-success-fg")} />;
     case "blocked":
-      return <AlertOctagon aria-hidden="true" className={cn(shared, "text-amber-500/85")} />;
+      return <AlertOctagon aria-hidden="true" className={cn(shared, "text-tone-warning-fg/85")} />;
     case "completed":
-      return <CheckCircle2 aria-hidden="true" className={cn(shared, "text-emerald-600/75 dark:text-emerald-400/75")} />;
+      return <CheckCircle2 aria-hidden="true" className={cn(shared, "text-tone-success-fg/75")} />;
     case "failed":
       return <XCircle aria-hidden="true" className={cn(shared, "text-muted-foreground")} />;
   }
@@ -114,7 +135,7 @@ export function SwarmOwnerBadge({
       {isRunning ? (
         <span
           className={cn(
-            "pointer-events-none absolute -inset-0.5 animate-pulse rounded-[inherit] ring-1 ring-emerald-500/40",
+            "pointer-events-none absolute -inset-0.5 animate-pulse rounded-[inherit] ring-1 ring-tone-success/40",
           )}
         />
       ) : null}
@@ -157,21 +178,15 @@ export function SwarmOwnerChip({
 
   const inner = (
     <>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] font-mono text-[9px] font-semibold tracking-tight ring-1 ring-inset",
-          accent.badgeClass,
-        )}
-      >
-        {role === "coordinator" ? <Network className="size-2.5" /> : initials}
-      </span>
+      <OwnerInitialsChip badgeClass={accent.badgeClass}>
+        {role === "coordinator" ? <Network className="size-3" /> : initials}
+      </OwnerInitialsChip>
       <span className="truncate text-foreground/90">{displayLabel}</span>
     </>
   );
 
   const sharedClass = cn(
-    "inline-flex h-6 min-w-0 max-w-44 shrink-0 items-center gap-1.5 rounded-md bg-secondary/55 pl-1 pr-2 text-sm font-medium text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
+    "inline-flex h-6 min-w-0 max-w-44 shrink-0 items-center gap-1.5 rounded-md bg-secondary/55 pl-0.5 pr-2 text-sm font-medium text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
     className,
   );
 

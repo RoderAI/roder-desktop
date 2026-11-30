@@ -1,0 +1,75 @@
+/*
+ * Semantic status tones. Components use `bg-tone-success/10 text-tone-success-fg`
+ * style utilities (see src/lib/status-tones.ts) so light and dark mode come from
+ * these tokens rather than hand-written `dark:` pairs on raw palette colors.
+ */
+@theme {
+  --color-tone-success: hsl(160 84% 39%);
+  --color-tone-success-fg: hsl(161 94% 24%);
+  --color-tone-warning: hsl(38 92% 50%);
+  --color-tone-warning-fg: hsl(32 95% 34%);
+  --color-tone-info: hsl(199 89% 48%);
+  --color-tone-info-fg: hsl(201 96% 32%);
+  --color-tone-danger: hsl(0 84% 60%);
+  --color-tone-danger-fg: hsl(0 74% 42%);
+  --color-owner-indigo: hsl(239 84% 67%);
+  --color-owner-indigo-fg: hsl(243 75% 49%);
+  --color-owner-teal: hsl(173 80% 40%);
+  --color-owner-teal-fg: hsl(175 84% 26%);
+  --color-owner-sky: hsl(199 89% 48%);
+  --color-owner-sky-fg: hsl(201 96% 32%);
+  --color-owner-violet: hsl(258 90% 66%);
+  --color-owner-violet-fg: hsl(263 70% 50%);
+  --color-owner-cyan: hsl(189 94% 43%);
+  --color-owner-cyan-fg: hsl(192 91% 30%);
+  --color-owner-slate: hsl(215 16% 47%);
+  --color-owner-slate-fg: hsl(215 25% 27%);
+}
+
+:root.dark {
+  --color-tone-success: hsl(158 64% 52%);
+  --color-tone-success-fg: hsl(156 72% 67%);
+  --color-tone-warning: hsl(43 96% 56%);
+  --color-tone-warning-fg: hsl(46 97% 65%);
+  --color-tone-info: hsl(199 95% 60%);
+  --color-tone-info-fg: hsl(199 95% 74%);
+  --color-tone-danger: hsl(0 91% 71%);
+  --color-tone-danger-fg: hsl(0 93% 82%);
+  --color-owner-indigo: hsl(234 89% 74%);
+  --color-owner-indigo-fg: hsl(228 96% 89%);
+  --color-owner-teal: hsl(172 66% 50%);
+  --color-owner-teal-fg: hsl(171 77% 74%);
+  --color-owner-sky: hsl(199 95% 60%);
+  --color-owner-sky-fg: hsl(199 95% 74%);
+  --color-owner-violet: hsl(255 92% 76%);
+  --color-owner-violet-fg: hsl(252 95% 85%);
+  --color-owner-cyan: hsl(187 92% 60%);
+  --color-owner-cyan-fg: hsl(187 92% 69%);
+  --color-owner-slate: hsl(215 20% 65%);
+  --color-owner-slate-fg: hsl(214 32% 91%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --color-tone-success: hsl(158 64% 52%);
+    --color-tone-success-fg: hsl(156 72% 67%);
+    --color-tone-warning: hsl(43 96% 56%);
+    --color-tone-warning-fg: hsl(46 97% 65%);
+    --color-tone-info: hsl(199 95% 60%);
+    --color-tone-info-fg: hsl(199 95% 74%);
+    --color-tone-danger: hsl(0 91% 71%);
+    --color-tone-danger-fg: hsl(0 93% 82%);
+    --color-owner-indigo: hsl(234 89% 74%);
+    --color-owner-indigo-fg: hsl(228 96% 89%);
+    --color-owner-teal: hsl(172 66% 50%);
+    --color-owner-teal-fg: hsl(171 77% 74%);
+    --color-owner-sky: hsl(199 95% 60%);
+    --color-owner-sky-fg: hsl(199 95% 74%);
+    --color-owner-violet: hsl(255 92% 76%);
+    --color-owner-violet-fg: hsl(252 95% 85%);
+    --color-owner-cyan: hsl(187 92% 60%);
+    --color-owner-cyan-fg: hsl(187 92% 69%);
+    --color-owner-slate: hsl(215 20% 65%);
+    --color-owner-slate-fg: hsl(214 32% 91%);
+  }
+}

@@ -36,6 +36,16 @@ function openSourceCode(url: string): void {
   void window.roderDesktop.openExternal(url);
 }
 
+async function ensureProviderMarketplaces(
+  nextProvider: MarketplaceProviderSelection,
+  ensureDefaultMarketplaces: (
+    selection: NonNullable<ReturnType<typeof defaultSelectionForProvider>>,
+  ) => Promise<boolean>,
+): Promise<boolean> {
+  const selection = defaultSelectionForProvider(nextProvider);
+  return selection ? ensureDefaultMarketplaces(selection) : false;
+}
+
 export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSection }): React.JSX.Element {
   const navigate = useNavigate();
   const marketplaces = usePluginsStore((state) => state.marketplaces);
@@ -53,56 +63,35 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
   const uninstallPlugin = usePluginsStore((state) => state.uninstallPlugin);
   const clearError = usePluginsStore((state) => state.clearError);
   const [routeSearch, setRawRouteSearch] = useQueryStates(routeSearchParsers);
-  const setRouteSearch = React.useCallback<SetValues<typeof routeSearchParsers>>(
-    (update, options) => setRawRouteSearch((current) => mergeRouteSearchUpdate(current, update), options),
-    [setRawRouteSearch],
-  );
+  const setRouteSearch: SetValues<typeof routeSearchParsers> = (update, options) =>
+    setRawRouteSearch((current) => mergeRouteSearchUpdate(current, update), options);
   const [installingVariants, setInstallingVariants] = React.useState<Set<string>>(() => new Set());
   const [uninstallingVariants, setUninstallingVariants] = React.useState<Set<string>>(() => new Set());
   const provider = routeSearch.provider;
   const query = routeSearch.q;
   const initialQueryRef = React.useRef(query);
 
-  const visibleInstalled = React.useMemo(() => visibleInstalledPlugins(installedPlugins), [installedPlugins]);
-  const lookups = React.useMemo(
-    () => buildMarketplacePluginLookups(plugins, installedPlugins),
-    [installedPlugins, plugins],
-  );
-  const providerPlugins = React.useMemo(
-    () =>
-      plugins
-        .map((plugin) => pluginForProvider(plugin, provider, marketplaces))
-        .filter((plugin): plugin is DedupedMarketplacePlugin => Boolean(plugin)),
-    [marketplaces, plugins, provider],
-  );
-  const categoryOptions = React.useMemo(() => categoryOptionsForPlugins(providerPlugins), [providerPlugins]);
-  const selectedCategories = React.useMemo(
-    () => routeSearch.categories.filter((category) => categoryOptions.includes(category)),
-    [categoryOptions, routeSearch.categories],
-  );
-  const visiblePlugins = React.useMemo(
-    () => providerPlugins.filter((plugin) => pluginMatchesCategories(plugin, selectedCategories)),
-    [providerPlugins, selectedCategories],
-  );
-  const installStatusByVariant = React.useMemo(
-    () => buildRecommendedInstallStatuses(providerPlugins, lookups),
-    [lookups, providerPlugins],
-  );
-  const ensureProvider = React.useCallback(
-    async (nextProvider: MarketplaceProviderSelection): Promise<boolean> => {
-      const selection = defaultSelectionForProvider(nextProvider);
-      return selection ? ensureDefaultMarketplaces(selection) : false;
-    },
-    [ensureDefaultMarketplaces],
-  );
+  const visibleInstalled = visibleInstalledPlugins(installedPlugins);
+  const lookups = buildMarketplacePluginLookups(plugins, installedPlugins);
+  const providerPlugins = plugins
+    .map((plugin) => pluginForProvider(plugin, provider, marketplaces))
+    .filter((plugin): plugin is DedupedMarketplacePlugin => Boolean(plugin));
+  const categoryOptions = categoryOptionsForPlugins(providerPlugins);
+  const selectedCategories = routeSearch.categories.filter((category) => categoryOptions.includes(category));
+  const visiblePlugins = providerPlugins.filter((plugin) => pluginMatchesCategories(plugin, selectedCategories));
+  const installStatusByVariant = buildRecommendedInstallStatuses(providerPlugins, lookups);
+
+  function ensureProvider(nextProvider: MarketplaceProviderSelection): Promise<boolean> {
+    return ensureProviderMarketplaces(nextProvider, ensureDefaultMarketplaces);
+  }
 
   React.useEffect(() => {
     void initializeMarketplaces("all", initialQueryRef.current);
   }, [initializeMarketplaces]);
 
   React.useEffect(() => {
-    void ensureProvider(provider);
-  }, [ensureProvider, provider]);
+    void ensureProviderMarketplaces(provider, ensureDefaultMarketplaces);
+  }, [ensureDefaultMarketplaces, provider]);
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();

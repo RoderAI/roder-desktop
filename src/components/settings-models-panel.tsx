@@ -1,12 +1,34 @@
 import { Check, RotateCcw, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { formatIpcError } from "@/lib/ipc-error";
+import { roderIpc } from "@/lib/roder-ipc";
 import { groupModelsByProvider, modelKey, providerName, visibleModelIdsFor } from "@/lib/roder-models";
 import { utilityModels } from "@/lib/utility-model";
 import { useRoderStore } from "@/stores/roder-store";
 import type { RoderModel } from "@/types/roder";
 import { cn } from "@/lib/utils";
+
+const MAX_U32 = 4_294_967_295;
+
+export function parseContextWindowOverride(
+  raw: string,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+  if (!/^\d+$/u.test(trimmed)) {
+    return { ok: false, error: "Enter a whole number of tokens, or leave empty for automatic." };
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_U32) {
+    return { ok: false, error: "Context window must be a positive integer." };
+  }
+  return { ok: true, value: parsed };
+}
 
 export function ModelsSettingsPanel(): React.JSX.Element {
   const models = useRoderStore((state) => state.models);
@@ -18,12 +40,57 @@ export function ModelsSettingsPanel(): React.JSX.Element {
   const resetVisibleModels = useRoderStore((state) => state.resetVisibleModels);
   const utilityModel = useRoderStore((state) => state.utilityModel);
   const setUtilityModel = useRoderStore((state) => state.setUtilityModel);
-  const [query, setQuery] = useState("");
 
-  const visibleIds = useMemo(() => visibleModelIdsFor(models, hiddenModelIds), [models, hiddenModelIds]);
-  const visibleSet = useMemo(() => new Set(visibleIds), [visibleIds]);
-  const filteredModels = useMemo(() => filterModels(models, query), [models, query]);
-  const grouped = useMemo(() => groupModelsByProvider(filteredModels), [filteredModels]);
+  const [query, setQuery] = useState("");
+  const [contextWindowDraft, setContextWindowDraft] = useState("");
+  const [savedContextWindow, setSavedContextWindow] = useState<number | null>(null);
+  const [contextWindowBusy, setContextWindowBusy] = useState(false);
+  const [contextWindowSaved, setContextWindowSaved] = useState(false);
+  const [contextWindowError, setContextWindowError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    void roderIpc
+      .settings()
+      .then((settings) => {
+        if (!mounted) return;
+        const current = settings.model_context_window ?? null;
+        setSavedContextWindow(current);
+        setContextWindowDraft(current !== null ? String(current) : "");
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  async function saveContextWindowOverride(nextRaw: string): Promise<void> {
+    const parsed = parseContextWindowOverride(nextRaw);
+    if (!parsed.ok) {
+      setContextWindowError(parsed.error);
+      setContextWindowSaved(false);
+      return;
+    }
+    setContextWindowBusy(true);
+    setContextWindowError(null);
+    setContextWindowSaved(false);
+    try {
+      const result = await roderIpc.setModelContextWindow(parsed.value);
+      const nextValue = result.model_context_window ?? null;
+      setSavedContextWindow(nextValue);
+      setContextWindowDraft(nextValue !== null ? String(nextValue) : "");
+      setContextWindowSaved(true);
+    } catch (err) {
+      setContextWindowError(formatIpcError(err));
+    } finally {
+      setContextWindowBusy(false);
+    }
+  }
+
+  const visibleIds = visibleModelIdsFor(models, hiddenModelIds);
+  const visibleSet = new Set(visibleIds);
+  const filteredModels = filterModels(models, query);
+  const grouped = groupModelsByProvider(filteredModels);
   const customised = hiddenModelIds.length > 0;
   const utilityOptions = [
     { value: "auto", label: "Automatic (lightweight)" },
@@ -36,6 +103,9 @@ export function ModelsSettingsPanel(): React.JSX.Element {
   if (!utilityOptions.some((option) => option.value === utilityModel)) {
     utilityOptions.push({ value: utilityModel, label: `${utilityModel} (unavailable)` });
   }
+
+  const savedDraftText = savedContextWindow !== null ? String(savedContextWindow) : "";
+  const contextWindowDirty = contextWindowDraft.trim() !== savedDraftText;
 
   return (
     <section className="rounded-xl bg-card shadow-sm ring-1 ring-border/70">
@@ -77,6 +147,69 @@ export function ModelsSettingsPanel(): React.JSX.Element {
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="space-y-2 border-b border-border px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <label htmlFor="model-context-window-input" className="text-base font-medium">
+              Model context window
+            </label>
+            <p className="mt-1 text-base text-muted-foreground">
+              Override the context token limit for models. Leave empty for the automatic model default.
+            </p>
+          </div>
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveContextWindowOverride(contextWindowDraft);
+            }}
+          >
+            <input
+              id="model-context-window-input"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1024}
+              value={contextWindowDraft}
+              disabled={contextWindowBusy}
+              placeholder="Auto (default)"
+              aria-label="Model context window override"
+              className="h-8 w-40 rounded-lg border border-border bg-background px-3 font-mono text-sm text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onChange={(event) => {
+                setContextWindowDraft(event.currentTarget.value);
+                setContextWindowError(null);
+                setContextWindowSaved(false);
+              }}
+            />
+            <Button
+              type="submit"
+              variant="accent"
+              size="sm"
+              disabled={contextWindowBusy || (!contextWindowDirty && contextWindowSaved)}
+            >
+              {contextWindowSaved && !contextWindowDirty ? <Check className="size-3.5" /> : null}
+              {contextWindowBusy ? "Saving" : contextWindowSaved && !contextWindowDirty ? "Saved" : "Apply"}
+            </Button>
+            {savedContextWindow !== null && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={contextWindowBusy}
+                onClick={() => void saveContextWindowOverride("")}
+              >
+                Reset
+              </Button>
+            )}
+          </form>
+        </div>
+        {contextWindowError && (
+          <p role="alert" className="text-sm text-destructive">
+            {contextWindowError}
+          </p>
+        )}
       </div>
 
       <div className="flex h-12 items-center gap-3 border-b border-border px-5">
@@ -129,7 +262,7 @@ export function ModelsSettingsPanel(): React.JSX.Element {
   );
 }
 
-function ModelVisibilityRow({
+export function ModelVisibilityRow({
   model,
   selected,
   visible,
@@ -142,49 +275,36 @@ function ModelVisibilityRow({
   disabled: boolean;
   onToggle: () => void;
 }): React.JSX.Element {
+  const switchId = useId();
+  const label = model.displayName || model.name || model.id;
+
   return (
-    <button
-      type="button"
+    <div
       className={cn(
         "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors",
         visible ? "text-foreground hover:bg-accent/70" : "text-muted-foreground hover:bg-accent/40",
       )}
-      disabled={disabled}
-      onClick={onToggle}
     >
-      <VisibilitySwitch checked={visible} disabled={disabled} />
-      <div className="min-w-0 flex-1">
+      <Switch
+        id={switchId}
+        checked={visible}
+        disabled={disabled}
+        aria-label={`Show ${label} in composer`}
+        onCheckedChange={() => onToggle()}
+      />
+      <label htmlFor={switchId} className={cn("min-w-0 flex-1", !disabled && "cursor-pointer")}>
         <div className="flex items-center gap-2">
-          <span className="truncate text-base">{model.displayName || model.name || model.id}</span>
+          <span className="truncate text-base">{label}</span>
           {selected && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-base text-muted-foreground">Selected</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-sm text-muted-foreground">Selected</span>
           )}
         </div>
         {model.description && (
           <div className="mt-0.5 truncate text-base text-muted-foreground">{model.description}</div>
         )}
-      </div>
+      </label>
       {visible && <Check className="size-4 shrink-0 text-primary" />}
-    </button>
-  );
-}
-
-function VisibilitySwitch({ checked, disabled }: { checked: boolean; disabled: boolean }): React.JSX.Element {
-  return (
-    <span
-      className={cn(
-        "relative h-6 w-10 shrink-0 rounded-full transition-colors",
-        checked ? "bg-primary" : "bg-muted",
-        disabled && "opacity-50",
-      )}
-    >
-      <span
-        className={cn(
-          "absolute left-1 top-1 size-4 rounded-full bg-white transition-transform",
-          checked && "translate-x-4",
-        )}
-      />
-    </span>
+    </div>
   );
 }
 

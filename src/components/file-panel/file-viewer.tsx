@@ -1,7 +1,7 @@
 import { harden } from "rehype-harden";
 import { defaultRehypePlugins, Streamdown, type Components, type StreamdownProps } from "streamdown";
 import { AlertCircle, Eye, FileCode2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { filePreviewReadLimitBytes } from "@/components/file-panel/constants";
 import type { FileViewState } from "@/components/file-panel/types";
@@ -17,6 +17,38 @@ import {
   type FilePanelMarkdownViewMode,
 } from "@/lib/file-panel";
 import { cn } from "@/lib/utils";
+
+export type FileViewerLineHighlight = {
+  line: number;
+  endLine?: number;
+  requestId?: number;
+};
+
+export function normalizeLineHighlightRange(
+  highlight: FileViewerLineHighlight | null | undefined,
+): { start: number; end: number } | null {
+  if (!highlight || !Number.isSafeInteger(highlight.line) || highlight.line < 1) {
+    return null;
+  }
+  const end =
+    highlight.endLine !== undefined && Number.isSafeInteger(highlight.endLine) && highlight.endLine >= highlight.line
+      ? highlight.endLine
+      : highlight.line;
+  return { start: highlight.line, end };
+}
+
+export function decorateHighlightedCodeHtml(html: string, highlight?: FileViewerLineHighlight | null): string {
+  const range = normalizeLineHighlightRange(highlight);
+  let lineNumber = 0;
+  return html.replace(/<span class="line([^"]*)"/gu, (_match, extraClasses: string) => {
+    lineNumber += 1;
+    const isHighlighted = range !== null && lineNumber >= range.start && lineNumber <= range.end;
+    if (!isHighlighted) {
+      return `<span class="line${extraClasses}" data-line="${lineNumber}"`;
+    }
+    return `<span class="line${extraClasses}" data-line="${lineNumber}" data-highlighted="true" style="display:inline-block;width:100%;background:color-mix(in srgb,var(--primary) 14%,transparent);box-shadow:inset 2px 0 0 var(--primary)"`;
+  });
+}
 
 const fileMarkdownPreviewRehypePlugins: NonNullable<StreamdownProps["rehypePlugins"]> = [
   defaultRehypePlugins.sanitize,
@@ -63,38 +95,61 @@ const fileMarkdownPreviewComponents: Components = {
 
 export function FileViewer({
   state,
+  lineHighlight = null,
+  onClearLineHighlight,
   onMarkdownViewModeChange,
 }: {
   state: FileViewState;
+  lineHighlight?: FileViewerLineHighlight | null;
+  onClearLineHighlight?: () => void;
   onMarkdownViewModeChange: (mode: FilePanelMarkdownViewMode) => void;
 }): React.JSX.Element {
   if (state.status === "empty") {
     return <CenteredViewerText>Select a file to preview.</CenteredViewerText>;
   }
 
+  const range = normalizeLineHighlightRange(lineHighlight);
   const markdownPreviewAvailable =
     state.status === "text" && filePanelSupportsMarkdownPreview(state.selection.relativePath);
-  const markdownToggleLabel = markdownPreviewAvailable ? filePanelMarkdownToggleLabel(state.markdownViewMode) : "";
+  const effectiveMarkdownViewMode =
+    markdownPreviewAvailable && range ? "source" : state.status === "text" ? state.markdownViewMode : "source";
+  const markdownToggleLabel = markdownPreviewAvailable ? filePanelMarkdownToggleLabel(effectiveMarkdownViewMode) : "";
+  const rangeLabel = range ? (range.end > range.start ? `L${range.start}-L${range.end}` : `L${range.start}`) : null;
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col bg-background">
       <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <FileCode2 className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1 truncate text-base font-medium">{state.label}</div>
+        {rangeLabel && (
+          <span
+            data-file-line-range={rangeLabel}
+            className="shrink-0 rounded-md bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+          >
+            {rangeLabel}
+          </span>
+        )}
         {markdownPreviewAvailable && (
           <Button
             variant="ghost"
             size="icon-xs"
             className={cn(
               "shrink-0 rounded-md",
-              state.markdownViewMode === "preview" && "bg-accent/60 text-foreground",
+              effectiveMarkdownViewMode === "preview" && "bg-accent/60 text-foreground",
             )}
             aria-label={markdownToggleLabel}
-            aria-pressed={state.markdownViewMode === "preview"}
+            aria-pressed={effectiveMarkdownViewMode === "preview"}
             title={markdownToggleLabel}
-            onClick={() => onMarkdownViewModeChange(nextFilePanelMarkdownViewMode(state.markdownViewMode))}
+            onClick={() => {
+              onClearLineHighlight?.();
+              onMarkdownViewModeChange(nextFilePanelMarkdownViewMode(effectiveMarkdownViewMode));
+            }}
           >
-            {state.markdownViewMode === "preview" ? <FileCode2 className="size-3.5" /> : <Eye className="size-3.5" />}
+            {effectiveMarkdownViewMode === "preview" ? (
+              <FileCode2 className="size-3.5" />
+            ) : (
+              <Eye className="size-3.5" />
+            )}
           </Button>
         )}
       </header>
@@ -109,17 +164,18 @@ export function FileViewer({
           {`Previewing first ${formatFilePanelBytes(filePreviewReadLimitBytes)} of ${formatFilePanelBytes(state.content.bytes)}.`}
         </div>
       )}
-      {state.status === "text" && markdownPreviewAvailable && state.markdownViewMode === "preview" && (
+      {state.status === "text" && markdownPreviewAvailable && effectiveMarkdownViewMode === "preview" && (
         <FileMarkdownPreview
           key={`${state.selection.rootId}:${state.selection.relativePath}:${filePanelContentKey(state.content.text)}`}
           text={state.content.text}
         />
       )}
-      {state.status === "text" && (!markdownPreviewAvailable || state.markdownViewMode === "source") && (
+      {state.status === "text" && (!markdownPreviewAvailable || effectiveMarkdownViewMode === "source") && (
         <HighlightedCodeView
           key={`${state.selection.rootId}:${state.selection.relativePath}:${filePanelContentKey(state.content.text)}`}
           path={state.selection.relativePath}
           text={state.content.text}
+          lineHighlight={lineHighlight}
         />
       )}
     </section>
@@ -145,9 +201,19 @@ export function FileMarkdownPreview({ text }: { text: string }): React.JSX.Eleme
   );
 }
 
-function HighlightedCodeView({ path, text }: { path: string; text: string }): React.JSX.Element {
+function HighlightedCodeView({
+  path,
+  text,
+  lineHighlight,
+}: {
+  path: string;
+  text: string;
+  lineHighlight?: FileViewerLineHighlight | null;
+}): React.JSX.Element {
   const [highlightedContent, setHighlightedContent] = useState<HighlightedFileContent | null>(null);
   const [failed, setFailed] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const range = normalizeLineHighlightRange(lineHighlight);
 
   useMountEffect(() => {
     let active = true;
@@ -167,19 +233,51 @@ function HighlightedCodeView({ path, text }: { path: string; text: string }): Re
     };
   });
 
+  const startLine = range?.start;
+  useEffect(() => {
+    if (startLine === undefined) {
+      return;
+    }
+    const target = containerRef.current?.querySelector(`[data-line="${startLine}"]`);
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [highlightedContent, failed, startLine, lineHighlight?.requestId]);
+
   if (highlightedContent && !failed) {
     return (
       <div
+        ref={containerRef}
         className="file-code-view workspace-scrollbar min-h-0 flex-1 overflow-auto"
-        dangerouslySetInnerHTML={{ __html: highlightedContent.html }}
+        dangerouslySetInnerHTML={{ __html: decorateHighlightedCodeHtml(highlightedContent.html, lineHighlight) }}
       />
     );
   }
 
+  const lines = text.split("\n");
+
   return (
-    <div className="workspace-scrollbar min-h-0 flex-1 overflow-auto">
-      <pre className="m-0 min-w-full p-4 font-mono text-sm font-normal leading-6 text-foreground">
-        <code>{text}</code>
+    <div ref={containerRef} className="workspace-scrollbar min-h-0 flex-1 overflow-auto">
+      <pre className="m-0 min-w-full py-4 font-mono text-sm font-normal leading-6 text-foreground">
+        <code>
+          {lines.map((lineText, index) => {
+            const lineNumber = index + 1;
+            const isHighlighted = range !== null && lineNumber >= range.start && lineNumber <= range.end;
+            return (
+              <span
+                key={lineNumber}
+                data-line={lineNumber}
+                data-highlighted={isHighlighted ? "true" : undefined}
+                className={cn(
+                  "block min-h-6 px-4",
+                  isHighlighted && "bg-primary/12 shadow-[inset_2px_0_0_var(--primary)]",
+                )}
+              >
+                {lineText}
+              </span>
+            );
+          })}
+        </code>
       </pre>
     </div>
   );

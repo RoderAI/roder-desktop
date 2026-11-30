@@ -1,4 +1,5 @@
 import { normalizedTimestamp } from "@/lib/relative-age";
+import { OWNER_HUES, statusTone, type StatusTone } from "@/lib/status-tones";
 import type { SwarmIssueStatus, SwarmOwnerRole, SwarmOwnerStatus } from "@/types/swarm";
 
 export type SwarmStatusValue = SwarmOwnerStatus | SwarmIssueStatus;
@@ -19,61 +20,18 @@ const COORDINATOR_ACCENT: SwarmOwnerAccent = {
   strokeClass: "stroke-foreground/30",
 };
 
-const WORKER_ACCENT_PALETTE: readonly SwarmOwnerAccent[] = [
-  {
-    badgeClass:
-      "bg-indigo-500/14 text-indigo-700 ring-indigo-500/25 dark:bg-indigo-400/16 dark:text-indigo-200 dark:ring-indigo-400/25",
-    pillClass:
-      "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
-    dotClass: "bg-indigo-500 dark:bg-indigo-400",
-    textClass: "text-indigo-700 dark:text-indigo-300",
-    strokeClass: "stroke-indigo-500/60 dark:stroke-indigo-400/55",
-  },
-  {
-    badgeClass:
-      "bg-teal-500/14 text-teal-700 ring-teal-500/25 dark:bg-teal-400/16 dark:text-teal-200 dark:ring-teal-400/25",
-    pillClass:
-      "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
-    dotClass: "bg-teal-500 dark:bg-teal-400",
-    textClass: "text-teal-700 dark:text-teal-300",
-    strokeClass: "stroke-teal-500/60 dark:stroke-teal-400/55",
-  },
-  {
-    badgeClass: "bg-sky-500/14 text-sky-700 ring-sky-500/25 dark:bg-sky-400/16 dark:text-sky-200 dark:ring-sky-400/25",
-    pillClass:
-      "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
-    dotClass: "bg-sky-500 dark:bg-sky-400",
-    textClass: "text-sky-700 dark:text-sky-300",
-    strokeClass: "stroke-sky-500/60 dark:stroke-sky-400/55",
-  },
-  {
-    badgeClass:
-      "bg-violet-500/14 text-violet-700 ring-violet-500/25 dark:bg-violet-400/16 dark:text-violet-200 dark:ring-violet-400/25",
-    pillClass:
-      "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
-    dotClass: "bg-violet-500 dark:bg-violet-400",
-    textClass: "text-violet-700 dark:text-violet-300",
-    strokeClass: "stroke-violet-500/60 dark:stroke-violet-400/55",
-  },
-  {
-    badgeClass:
-      "bg-cyan-500/14 text-cyan-700 ring-cyan-500/25 dark:bg-cyan-400/16 dark:text-cyan-200 dark:ring-cyan-400/25",
-    pillClass:
-      "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
-    dotClass: "bg-cyan-500 dark:bg-cyan-400",
-    textClass: "text-cyan-700 dark:text-cyan-300",
-    strokeClass: "stroke-cyan-500/60 dark:stroke-cyan-400/55",
-  },
-  {
-    badgeClass:
-      "bg-slate-500/14 text-slate-700 ring-slate-500/25 dark:bg-slate-400/16 dark:text-slate-200 dark:ring-slate-400/25",
-    pillClass:
-      "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]",
-    dotClass: "bg-slate-500 dark:bg-slate-400",
-    textClass: "text-slate-700 dark:text-slate-300",
-    strokeClass: "stroke-slate-500/60 dark:stroke-slate-400/55",
-  },
-];
+const SHARED_PILL_CLASS =
+  "bg-secondary/55 text-foreground/90 ring-1 ring-inset ring-border/80 dark:bg-white/[0.045] dark:ring-white/[0.09]";
+
+const WORKER_ACCENT_PALETTE: readonly SwarmOwnerAccent[] = (
+  ["indigo", "teal", "sky", "violet", "cyan", "slate"] as const
+).map((hue) => ({
+  badgeClass: OWNER_HUES[hue].badge,
+  pillClass: SHARED_PILL_CLASS,
+  dotClass: OWNER_HUES[hue].dot,
+  textClass: OWNER_HUES[hue].text,
+  strokeClass: OWNER_HUES[hue].stroke,
+}));
 
 export function ownerAccent(handle: string, role: SwarmOwnerRole = "worker"): SwarmOwnerAccent {
   if (role === "coordinator") {
@@ -165,43 +123,45 @@ export function formatOwnerDisplayLabel(name?: string | null, handle?: string | 
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function statusDotClass(status: SwarmStatusValue): string {
+function swarmStatusTone(status: SwarmStatusValue): StatusTone | "muted" {
   switch (status) {
     case "running":
     case "in_progress":
-      return "bg-emerald-500";
+      return "success";
     case "waiting_for_approval":
     case "queued":
     case "blocked":
-      return "bg-amber-400 dark:bg-amber-400/90";
+      return "warning";
     case "open":
-      return "bg-sky-500";
+      return "info";
     case "completed":
-      return "bg-emerald-500/55";
+      return "success";
     case "failed":
+      return "neutral";
     case "idle":
     case "cancelled":
-      return "bg-muted-foreground/55";
+      return "muted";
   }
+}
+
+export function statusDotClass(status: SwarmStatusValue): string {
+  if (status === "completed") {
+    return "bg-tone-success/55";
+  }
+  const tone = swarmStatusTone(status);
+  return tone === "muted" || tone === "neutral" ? statusTone("neutral").dot : statusTone(tone).dot;
 }
 
 export function statusPillToneClass(status: SwarmStatusValue): string {
   switch (status) {
-    case "running":
-    case "in_progress":
-      return "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:text-emerald-300";
-    case "waiting_for_approval":
-    case "queued":
-    case "blocked":
-      return "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:text-amber-300";
-    case "open":
-      return "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:text-sky-300";
-    case "failed":
-      return "bg-secondary/80 text-foreground/80 ring-1 ring-inset ring-border/80 dark:bg-white/[0.06] dark:text-foreground/85";
     case "idle":
     case "completed":
     case "cancelled":
       return "bg-muted/50 text-muted-foreground ring-1 ring-inset ring-border/50";
+    default: {
+      const tone = swarmStatusTone(status);
+      return statusTone(tone === "muted" ? "neutral" : tone).pill;
+    }
   }
 }
 

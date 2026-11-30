@@ -1,5 +1,5 @@
 import { AlertCircle, RefreshCcw, Search, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -28,9 +28,9 @@ export function SkillsSettingsPanel(): React.JSX.Element {
     void load();
   }, [load]);
 
-  const filteredSkills = useMemo(() => filterSkills(skills, query), [skills, query]);
-  const grouped = useMemo(() => groupSkillsBySource(filteredSkills), [filteredSkills]);
-  const enabledCount = useMemo(() => skills.filter(skillIsEnabled).length, [skills]);
+  const filteredSkills = filterSkills(skills, query);
+  const grouped = groupSkillsBySource(filteredSkills);
+  const enabledCount = skills.filter(skillIsEnabled).length;
 
   return (
     <section className="rounded-xl bg-card shadow-sm ring-1 ring-border/70">
