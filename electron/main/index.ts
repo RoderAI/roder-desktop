@@ -208,6 +208,7 @@ let imageCredentials: ReturnType<typeof createImageGenerationCredentials> | null
 let roderAgentStartPromise: Promise<void> | null = null;
 let desktopAgentTools: DesktopAgentTools | null = null;
 const appServerEvents: AppServerEvent[] = [];
+const appServerEventStreamCleanups = new Map<number, () => void>();
 const appName = devApp ? "Roder Dev" : "Roder";
 const mainDir = __dirname;
 
@@ -241,6 +242,9 @@ if (
   Boolean(process.env.DBUS_SESSION_BUS_ADDRESS || process.env.XDG_RUNTIME_DIR)
 ) {
   app.commandLine.appendSwitch("password-store", "gnome-libsecret");
+}
+if (process.platform === "linux") {
+  app.commandLine.appendSwitch("force-renderer-accessibility");
 }
 
 function currentAppearance(): "dark" | "light" {
@@ -670,6 +674,9 @@ ipcMain.handle("extensions:readTheme", async (_event, extensionId: string, theme
   return readExtensionTheme(extension, themeId);
 });
 ipcMain.handle("appserver:events", () => appServerEvents);
+ipcMain.handle("appserver:setEventStreamEnabled", (event, enabled: boolean) => {
+  setAppServerEventStreamEnabled(event.sender, Boolean(enabled));
+});
 
 ipcMain.handle("mcp:readConfig", async (_event, configPath: string) => {
   try {
@@ -806,6 +813,9 @@ function handleMcpOAuthCallback(url: string): void {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform === "linux") {
+    app.setAccessibilitySupportEnabled(true);
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate(createApplicationMenuTemplate(sendAppCommand)));
   createWindow();
   startMcpAuthWatcher();
@@ -2054,6 +2064,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
+function setAppServerEventStreamEnabled(sender: Electron.WebContents, enabled: boolean): void {
+  const senderId = sender.id;
+  if (!enabled) {
+    const cleanup = appServerEventStreamCleanups.get(senderId);
+    appServerEventStreamCleanups.delete(senderId);
+    cleanup?.();
+    return;
+  }
+  if (sender.isDestroyed() || appServerEventStreamCleanups.has(senderId)) {
+    return;
+  }
+  const onGone = () => {
+    setAppServerEventStreamEnabled(sender, false);
+  };
+  const onNavigate = (_event: Electron.Event, _url: string, isInPlace: boolean, isMainFrame: boolean) => {
+    if (!isInPlace && isMainFrame) {
+      setAppServerEventStreamEnabled(sender, false);
+    }
+  };
+  sender.once("destroyed", onGone);
+  sender.once("render-process-gone", onGone);
+  sender.on("did-start-navigation", onNavigate);
+  appServerEventStreamCleanups.set(senderId, () => {
+    if (!sender.isDestroyed()) {
+      sender.removeListener("destroyed", onGone);
+      sender.removeListener("render-process-gone", onGone);
+      sender.removeListener("did-start-navigation", onNavigate);
+    }
+  });
+}
+
 function recordAppServerEvent(kind: AppServerEvent["kind"], method: string | undefined, payload: unknown): void {
   const event = {
     id: appServerEvents.length > 0 ? appServerEvents[appServerEvents.length - 1].id + 1 : 1,
@@ -2066,5 +2107,7 @@ function recordAppServerEvent(kind: AppServerEvent["kind"], method: string | und
   if (appServerEvents.length > 500) {
     appServerEvents.splice(0, appServerEvents.length - 500);
   }
-  sendToRenderer("appserver:event", event);
+  if (appServerEventStreamCleanups.size > 0) {
+    sendToRenderer("appserver:event", event);
+  }
 }

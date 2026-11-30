@@ -5,6 +5,7 @@ import { useQueryStates, type SetValues } from "nuqs";
 import {
   CategoryFilterDropdown,
   InstalledPluginsTab,
+  MarketplaceErrorBanner,
   MarketplaceSettingsDialog,
   PanelEmpty,
   PluginSearchRow,
@@ -50,6 +51,7 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
   const previewPlugin = usePluginsStore((state) => state.previewPlugin);
   const installPlugin = usePluginsStore((state) => state.installPlugin);
   const uninstallPlugin = usePluginsStore((state) => state.uninstallPlugin);
+  const clearError = usePluginsStore((state) => state.clearError);
   const [routeSearch, setRawRouteSearch] = useQueryStates(routeSearchParsers);
   const setRouteSearch = React.useCallback<SetValues<typeof routeSearchParsers>>(
     (update, options) => setRawRouteSearch((current) => mergeRouteSearchUpdate(current, update), options),
@@ -176,7 +178,7 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
       </header>
 
       {error && (
-        <div className="border-b border-border bg-destructive/10 px-4 py-2 text-base text-destructive">{error}</div>
+        <MarketplaceErrorBanner error={error} loading={loading} onRetry={refreshProvider} onDismiss={clearError} />
       )}
 
       {activeTab === "installed" ? (

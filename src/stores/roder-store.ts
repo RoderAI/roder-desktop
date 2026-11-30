@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
+import { createRoderDeltaBatcher, type RoderDeltaBatcher } from "@/stores/roder-delta-batcher";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { roderIpc } from "@/lib/roder-ipc";
 import { roderAgentsIpc } from "@/lib/roder-agents-ipc";
@@ -605,6 +606,7 @@ let threadHistoryRequestId = 0;
 let roderTitlesGeneration = 0;
 /** The Roders the current `roderThreadTitles` were made from, to re-title when issues change. */
 let titledRoders: RoderAgent[] = [];
+let notificationDeltaBatcher: RoderDeltaBatcher | null = null;
 
 export const useRoderStore = create<RoderStore>()(
   persist(
@@ -1049,6 +1051,7 @@ export const useRoderStore = create<RoderStore>()(
           const page = await roderIpc.readThreadHistory(threadId, { before, limit: 120 });
           if (!page.thread) throw new Error("Thread history is no longer available");
           const incoming = normalizeThreadCwd(page.thread, get().status.cwd);
+          notificationDeltaBatcher?.flush();
           set((state) => {
             const latest = state.threadHistoryByThread[threadId];
             if (latest?.requestId !== requestId || latest.before !== before) return {};
@@ -2068,7 +2071,8 @@ export const useRoderStore = create<RoderStore>()(
         }
       },
       applyAppearance: (appearance) => set({ appearance }),
-      applyStatus: (status) =>
+      applyStatus: (status) => {
+        notificationDeltaBatcher?.flush();
         set((state) => {
           const statusPatch = {
             status,
@@ -2093,10 +2097,17 @@ export const useRoderStore = create<RoderStore>()(
               ? `Roder engine ${status.state}: ${status.message}`
               : `Roder engine ${status.state}. Restart it to continue.`,
           };
-        }),
+        });
+      },
       applyStderr: (message) => set((state) => ({ stderr: [message, ...state.stderr].slice(0, 8) })),
       applyNotification: (notification) => {
         if (notification.method === "desktop/roders/changed") void get().refreshRoderThreadTitles();
+        notificationDeltaBatcher ??= createRoderDeltaBatcher({
+          onFlush: (notifications) => set((state) => reduceNotificationBatch(state, notifications)),
+        });
+        if (notificationDeltaBatcher.push(notification)) {
+          return;
+        }
         set((state) => reduceNotification(state, notification));
         // The engine titles a thread from its first message and sends no rename. A thread the main
         // process started (a Roder's worker) never had a prompt typed here, so it would stay
@@ -3130,6 +3141,22 @@ function normalizedWorkspaceTimestamp(timestamp: number): number {
     return 0;
   }
   return timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp;
+}
+
+function reduceNotificationBatch(state: RoderStore, notifications: readonly RoderNotification[]): Partial<RoderStore> {
+  if (notifications.length === 1) {
+    return reduceNotification(state, notifications[0]);
+  }
+  let current = state;
+  const mergedPatch: Partial<RoderStore> = {};
+  for (const notification of notifications) {
+    const patch = reduceNotification(current, notification);
+    if (Object.keys(patch).length > 0) {
+      Object.assign(mergedPatch, patch);
+      current = { ...current, ...patch };
+    }
+  }
+  return mergedPatch;
 }
 
 function reduceNotification(state: RoderStore, notification: RoderNotification): Partial<RoderStore> {

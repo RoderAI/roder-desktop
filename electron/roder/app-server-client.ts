@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { app } from "electron";
@@ -44,6 +44,10 @@ type DesktopNotification = {
 
 const thisDir = __dirname;
 const schemaProbeTimeoutMs = 5_000;
+const autoRestartDelaysMs = [300, 1_000, 2_500] as const;
+const healthyUptimeResetMs = 30_000;
+const stopForceKillTimeoutMs = 3_000;
+const supportedMethodsCache = new Map<string, Promise<string[]>>();
 
 // Deadlines for short-latency engine methods. Methods not listed here have no
 // deadline, because some (for example thread/compact) legitimately run for minutes.
@@ -99,6 +103,11 @@ export class RoderAppServerClient extends EventEmitter {
   #nextId = 1;
   #pending = new Map<number | string, PendingRequest>();
   #startPromise: Promise<RoderStatus> | null = null;
+  #stopping = false;
+  #hasEverBeenReady = false;
+  #crashRestartCount = 0;
+  #readySince: number | null = null;
+  #autoRestartTimer: ReturnType<typeof setTimeout> | null = null;
   #getExtraEnv?: () => Record<string, string>;
   readonly backend?: ExternalAgentBackendId;
   #status: RoderStatus = {
@@ -124,6 +133,20 @@ export class RoderAppServerClient extends EventEmitter {
       return this.#startPromise;
     }
 
+    this.#stopping = false;
+    this.#clearAutoRestartTimer();
+    this.#crashRestartCount = 0;
+    return this.#runStart();
+  }
+
+  async #runStart(): Promise<RoderStatus> {
+    if (this.#child && this.#status.state === "ready") {
+      return this.#status;
+    }
+    if (this.#startPromise) {
+      return this.#startPromise;
+    }
+
     this.#startPromise = this.#startProcess();
     try {
       return await this.#startPromise;
@@ -137,7 +160,7 @@ export class RoderAppServerClient extends EventEmitter {
     // The method list is probed off the main thread and overlaps the engine handshake. A freshly
     // installed engine binary can take seconds on its first run, and waiting for that before the
     // spawn would stall the main process ahead of the engine.
-    const methodsProbe = readAppServerMethods(target);
+    const methodsProbe = probeSupportedMethods(target.command, target.cwd);
     let appServerMethods: string[] | undefined;
     this.#setStatus({ state: "starting", binary: target.label, cwd: target.cwd });
 
@@ -161,7 +184,7 @@ export class RoderAppServerClient extends EventEmitter {
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       if (this.#child === child) {
-        this.#handleStdout(chunk);
+        this.#handleStdout(child, chunk);
       }
     });
     child.stdout.on("error", (error) => this.#reportStreamError(child, "stdout", error));
@@ -183,15 +206,22 @@ export class RoderAppServerClient extends EventEmitter {
         return;
       }
       const message = signal ? `roder exited with signal ${signal}` : `roder exited with code ${code ?? 0}`;
+      const readySince = this.#readySince;
       this.#child = null;
+      this.#readySince = null;
       this.#rejectAll(new Error(message));
       this.#setStatus({ state: "stopped", binary: target.label, appServerMethods, cwd: target.cwd, message });
+      if (!this.#stopping && this.#hasEverBeenReady) {
+        this.#scheduleAutoRestart(readySince);
+      }
     });
     child.on("error", (error) => {
       if (this.#child !== child) {
         return;
       }
+      const readySince = this.#readySince;
       this.#child = null;
+      this.#readySince = null;
       this.#rejectAll(error);
       this.#setStatus({
         state: "error",
@@ -200,6 +230,9 @@ export class RoderAppServerClient extends EventEmitter {
         cwd: target.cwd,
         message: error.message,
       });
+      if (!this.#stopping && this.#hasEverBeenReady) {
+        this.#scheduleAutoRestart(readySince);
+      }
     });
 
     try {
@@ -221,6 +254,7 @@ export class RoderAppServerClient extends EventEmitter {
       child.kill();
       if (this.#child === child) {
         this.#child = null;
+        this.#readySince = null;
         const reason = error instanceof Error ? error : new Error(String(error));
         this.#rejectAll(reason);
         this.#setStatus({
@@ -230,6 +264,9 @@ export class RoderAppServerClient extends EventEmitter {
           cwd: target.cwd,
           message: reason.message,
         });
+        if (!this.#stopping && this.#hasEverBeenReady && this.#crashRestartCount > 0) {
+          this.#scheduleAutoRestart(null);
+        }
       }
       throw error;
     }
@@ -238,17 +275,24 @@ export class RoderAppServerClient extends EventEmitter {
       // stop() ran while the method probe was pending, so this engine is no longer the current one.
       throw new Error("roder app-server stopped");
     }
+    this.#hasEverBeenReady = true;
+    this.#readySince = Date.now();
     this.#setStatus({ state: "ready", binary: target.label, appServerMethods, cwd: target.cwd });
     return this.#status;
   }
 
   async stop(): Promise<void> {
+    this.#stopping = true;
+    this.#clearAutoRestartTimer();
+    this.#readySince = null;
+    this.#crashRestartCount = 0;
+    this.#hasEverBeenReady = false;
     if (!this.#child) {
       return;
     }
     const child = this.#child;
     this.#child = null;
-    child.kill();
+    this.#terminateChild(child);
     this.#rejectAll(new Error("roder app-server stopped"));
     this.#setStatus({
       state: "stopped",
@@ -268,7 +312,7 @@ export class RoderAppServerClient extends EventEmitter {
   }
 
   async #rawRequest(method: string, params: unknown = {}): Promise<unknown> {
-    if (!this.#child && method !== "initialize") {
+    if (method !== "initialize" && (!this.#child || this.#status.state !== "ready" || this.#startPromise !== null)) {
       await this.start();
     }
     const child = this.#child;
@@ -313,18 +357,28 @@ export class RoderAppServerClient extends EventEmitter {
     });
   }
 
-  #handleStdout(chunk: string): void {
-    this.#buffer += chunk;
+  #handleStdout(child: ChildProcessWithoutNullStreams, chunk: string): void {
+    const buffer = this.#buffer + chunk;
+    this.#buffer = "";
+    let start = 0;
+    const lines: string[] = [];
     for (;;) {
-      const newline = this.#buffer.indexOf("\n");
+      const newline = buffer.indexOf("\n", start);
       if (newline === -1) {
+        this.#buffer = start === 0 ? buffer : buffer.slice(start);
+        break;
+      }
+      const line = buffer.slice(start, newline).trim();
+      start = newline + 1;
+      if (line) {
+        lines.push(line);
+      }
+    }
+    for (const line of lines) {
+      if (this.#child !== child) {
         return;
       }
-      const line = this.#buffer.slice(0, newline).trim();
-      this.#buffer = this.#buffer.slice(newline + 1);
-      if (line) {
-        this.#handleLine(line);
-      }
+      this.#handleLine(line);
     }
   }
 
@@ -391,6 +445,55 @@ export class RoderAppServerClient extends EventEmitter {
     this.emit("stderr", `roder ${stream} error: ${error.message}\n`);
   }
 
+  #scheduleAutoRestart(readySince: number | null): void {
+    if (readySince !== null && Date.now() - readySince >= healthyUptimeResetMs) {
+      this.#crashRestartCount = 0;
+    }
+    if (this.#crashRestartCount >= autoRestartDelaysMs.length) {
+      return;
+    }
+    const delayMs = autoRestartDelaysMs[this.#crashRestartCount];
+    this.#crashRestartCount += 1;
+    this.#clearAutoRestartTimer();
+    this.#autoRestartTimer = setTimeout(() => {
+      this.#autoRestartTimer = null;
+      if (this.#stopping || this.#child || this.#startPromise) {
+        return;
+      }
+      void this.#runStart().catch(() => undefined);
+    }, delayMs);
+    this.#autoRestartTimer.unref?.();
+  }
+
+  #clearAutoRestartTimer(): void {
+    if (this.#autoRestartTimer !== null) {
+      clearTimeout(this.#autoRestartTimer);
+      this.#autoRestartTimer = null;
+    }
+  }
+
+  #terminateChild(child: ChildProcessWithoutNullStreams): void {
+    if (child.exitCode != null || child.signalCode != null) {
+      return;
+    }
+    let exited = false;
+    const forceKillTimer = setTimeout(() => {
+      if (!exited && child.exitCode == null && child.signalCode == null) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Process may have exited before SIGKILL landed.
+        }
+      }
+    }, stopForceKillTimeoutMs);
+    forceKillTimer.unref?.();
+    child.once("exit", () => {
+      exited = true;
+      clearTimeout(forceKillTimer);
+    });
+    child.kill();
+  }
+
   #setStatus(status: RoderStatus): void {
     this.#status = status;
     this.emit("status", status);
@@ -411,34 +514,62 @@ function desktopNotificationsFromMessage(method: string, params: unknown): Deskt
   return [{ method, params: params ?? {} }];
 }
 
-// Resolves with the engine's method list, or [] when the probe fails. It never rejects.
-function readAppServerMethods(target: SpawnTarget): Promise<string[]> {
+function supportedMethodsCacheKey(binaryPath: string): string {
+  try {
+    const stats = statSync(binaryPath);
+    return `${binaryPath}:${stats.mtimeMs}`;
+  } catch {
+    return `${binaryPath}:unknown`;
+  }
+}
+
+// Probes and caches the engine's method list keyed by `${binaryPath}:${mtimeMs}`.
+// Evicts failed probes so transient failures retry on the next start. Never rejects.
+export function probeSupportedMethods(binaryPath: string, cwd?: string): Promise<string[]> {
+  const cacheKey = supportedMethodsCacheKey(binaryPath);
+  const cached = supportedMethodsCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  const pending = runSchemaProbe(binaryPath, cwd).then((result) => {
+    if (!result.ok) {
+      if (supportedMethodsCache.get(cacheKey) === pending) {
+        supportedMethodsCache.delete(cacheKey);
+      }
+      return [];
+    }
+    return result.methods;
+  });
+  supportedMethodsCache.set(cacheKey, pending);
+  return pending;
+}
+
+function runSchemaProbe(binaryPath: string, cwd?: string): Promise<{ ok: boolean; methods: string[] }> {
   return new Promise((resolve) => {
     execFile(
-      target.command,
+      binaryPath,
       ["app-server", "schema", "--format", "manifest"],
       {
-        cwd: target.cwd,
+        cwd,
         encoding: "utf8",
         env: process.env,
         timeout: schemaProbeTimeoutMs,
       },
       (error, stdout) => {
         if (error || !stdout) {
-          resolve([]);
+          resolve({ ok: false, methods: [] });
           return;
         }
         try {
           const manifest = JSON.parse(stdout) as {
             methods?: Array<{ method?: unknown }>;
           };
-          resolve(
-            (manifest.methods ?? [])
-              .map((method) => method.method)
-              .filter((method): method is string => typeof method === "string"),
-          );
+          const methods = (manifest.methods ?? [])
+            .map((method) => method.method)
+            .filter((method): method is string => typeof method === "string");
+          resolve({ ok: true, methods });
         } catch {
-          resolve([]);
+          resolve({ ok: false, methods: [] });
         }
       },
     );

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { formatIpcError } from "@/lib/ipc-error";
 import {
   defaultSelectionForMarketplace,
   marketplaceNeedsEnable,
@@ -248,10 +249,14 @@ async function withAction(set: StoreSet, action: () => Promise<void>, markLoadin
   try {
     await action();
   } catch (error) {
-    set({ error: (error as Error).message });
+    set({ error: messageOf(error) });
   } finally {
     if (markLoading) {
       set({ loading: false });
     }
   }
+}
+
+function messageOf(error: unknown): string {
+  return formatIpcError(error);
 }
