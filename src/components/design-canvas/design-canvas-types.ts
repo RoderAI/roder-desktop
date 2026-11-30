@@ -19,14 +19,22 @@ export type DesignCanvasState =
     }
   | { status: "error"; message: string };
 
+export type DesignLayoutDiagnosticNode = {
+  id: string;
+  name: string;
+  type: string;
+  problems: string[];
+};
+
+/**
+ * `unsupported`: the server does not expose `design/snapshot_layout`.
+ * `error`: the method exists but the call failed at runtime; `error` holds the
+ * real message so the UI can show it and offer a retry.
+ */
 export type DesignLayoutDiagnostics = {
-  available: boolean;
-  nodes: Array<{
-    id: string;
-    name: string;
-    type: string;
-    problems: string[];
-  }>;
+  status: "ok" | "unsupported" | "error";
+  error?: string;
+  nodes: DesignLayoutDiagnosticNode[];
   problemCount: number;
 };
 
