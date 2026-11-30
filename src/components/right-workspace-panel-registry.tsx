@@ -1,9 +1,9 @@
 import {
-  Bot,
   Files,
   GitCompareArrows,
   Globe2,
   LayoutTemplate,
+  Network,
   Paintbrush,
   Puzzle,
   Settings2,
@@ -84,9 +84,9 @@ export const rightWorkspacePanelEntries: RightWorkspacePanelEntry[] = [
   },
   {
     id: "subagents",
-    title: "Overview",
-    description: "Thread activity and subagents",
-    icon: <Bot />,
+    title: "Swarm",
+    description: "Board, issues, owners, and subagents",
+    icon: <Network />,
   },
 ];
 

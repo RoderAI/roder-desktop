@@ -334,6 +334,9 @@ export type SubagentTraceReadResult = {
 export type SubagentTraceView = SubagentTraceSummary & {
   createdAt: number;
   updatedAt: number;
+  source?: "native" | "orchestrator";
+  prompt?: string | null;
+  output?: string | null;
 };
 
 export type SubagentLifecycleVerb = "started working" | "updated" | "finished" | "failed";
@@ -748,6 +751,38 @@ export type SkillsListResult = {
 
 export type SkillsUpdateResult = SkillsListResult;
 
+export type OrchestratorSubagentToolKind =
+  | "invoke_subagent"
+  | "send_message"
+  | "manage_subagents"
+  | "define_subagent"
+  | "swarm"
+  | "run_workflow"
+  | "post_message"
+  | "read_board"
+  | "swarm_wait"
+  | "agent_swarm"
+  | "agent_message_board"
+  | "spawn_agent"
+  | "followup_task";
+
+export type OrchestratorSubagentMeta = {
+  toolKind: OrchestratorSubagentToolKind;
+  title: string;
+  role: string;
+  prompt?: string;
+  model?: string;
+  workspace?: string;
+  recipient?: string;
+  action?: string;
+  conversationId?: string;
+  swarmTitle?: string;
+  tasks?: string[];
+  n?: number;
+  fork?: string;
+  channel?: string;
+};
+
 export type ConversationMessage = {
   id: string;
   threadId?: string;
@@ -766,6 +801,7 @@ export type ConversationMessage = {
   toolPreviewKind?: "text" | "patch";
   toolSubject?: string;
   toolSummary?: string;
+  orchestratorSubagent?: OrchestratorSubagentMeta;
 };
 
 export type NavigationEntry = {

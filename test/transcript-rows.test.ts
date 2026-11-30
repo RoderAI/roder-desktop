@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { buildTranscriptRows, transcriptRowDisclosureKeys, transcriptRowsSearchText } from "../src/lib/transcript-rows";
+import {
+  buildTranscriptRows,
+  reconcileTranscriptRows,
+  transcriptRowDisclosureKeys,
+  transcriptRowsSearchText,
+} from "../src/lib/transcript-rows";
 import type { ConversationMessage } from "../src/types/roder";
 
 test("builds stable rows for collapsed activity groups", () => {
@@ -187,6 +192,64 @@ test("interleaves subagent lifecycle chips after their anchor messages", () => {
     kind: "subagentLifecycle",
     event: { title: "Token cleanup", verb: "finished" },
   });
+});
+
+test("builds non-tool-spaced disclosure rows for orchestrator subagentGroup entries", () => {
+  const subagent = createToolMessage("sub-1", "Run invoke_subagent", "Shortcuts Researcher · research", "turn-1", {
+    orchestratorSubagent: {
+      toolKind: "invoke_subagent",
+      title: "Shortcuts Researcher",
+      role: "research",
+      prompt: "Find global shortcuts",
+    },
+    toolOutput: "Found Cmd+K",
+  });
+  const read = createToolMessage("read-1", "read_file", "Read app.ts", "turn-1");
+  const rows = buildTranscriptRows({
+    activeTurnId: "turn-1",
+    messages: [subagent, read],
+  });
+
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toMatchObject({
+    kind: "entry",
+    key: "live-subagent-group:sub-1",
+    disclosureKey: "disclosure:live-subagent-group:sub-1",
+    entryIsTool: false,
+    previousIsTool: false,
+    nextIsTool: true,
+    turnId: "turn-1",
+    entry: {
+      kind: "subagentGroup",
+      live: true,
+      messages: [subagent],
+    },
+  });
+  expect(rows[1]).toMatchObject({
+    kind: "entry",
+    entryIsTool: true,
+    previousIsTool: false,
+  });
+  expect(transcriptRowDisclosureKeys(rows[0])).toEqual(["disclosure:live-subagent-group:sub-1"]);
+
+  const searchText = transcriptRowsSearchText(rows);
+  expect(searchText).toContain("Shortcuts Researcher · research");
+  expect(searchText).toContain("Find global shortcuts");
+  expect(searchText).toContain("Found Cmd+K");
+
+  const idleRows = buildTranscriptRows({
+    messages: [subagent, read],
+  });
+  const reconciled = reconcileTranscriptRows(rows, idleRows);
+  expect(reconciled[0]).toBe(idleRows[0]);
+  expect(reconciled[0].entry).toMatchObject({ kind: "subagentGroup" });
+  expect(reconciled[0].entry).not.toHaveProperty("live");
+  expect(reconciled[1]).toBe(idleRows[1]);
+
+  const idleRowsAgain = buildTranscriptRows({
+    messages: [subagent, read],
+  });
+  expect(reconcileTranscriptRows(idleRows, idleRowsAgain)).toBe(idleRows);
 });
 
 function createToolMessage(

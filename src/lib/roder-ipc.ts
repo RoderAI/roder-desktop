@@ -81,6 +81,13 @@ import type {
   WorkspaceRoot,
 } from "@/types/roder";
 import type { ModelTokenUsage } from "@/lib/thread-cost";
+import type {
+  TeamListResult,
+  TeamMemberFocusResult,
+  TeamMemberInterruptResult,
+  TeamMemberMessageResult,
+  TeamReadResult,
+} from "@/types/swarm";
 
 export type ThreadListResult = {
   data: RoderThread[];
@@ -932,6 +939,27 @@ export const roderIpc = {
       workspace: params.workspace || undefined,
     }) as Promise<CommandsRunResult>,
   listAgents: () => window.roderDesktop.request("agents/list", {}) as Promise<AgentsListResult>,
+  listTeams: (limit?: number) =>
+    window.roderDesktop.request("team/list", limit !== undefined ? { limit } : {}) as Promise<TeamListResult>,
+  readTeam: (teamId: string) => window.roderDesktop.request("team/read", { teamId }) as Promise<TeamReadResult>,
+  messageTeamMember: (params: { teamId: string; memberId: string; text: string; expectedTurnId?: string }) =>
+    window.roderDesktop.request("team/member/message", {
+      teamId: params.teamId,
+      memberId: params.memberId,
+      text: params.text,
+      ...(params.expectedTurnId ? { expectedTurnId: params.expectedTurnId } : {}),
+    }) as Promise<TeamMemberMessageResult>,
+  interruptTeamMember: (params: { teamId: string; memberId: string; turnId?: string }) =>
+    window.roderDesktop.request("team/member/interrupt", {
+      teamId: params.teamId,
+      memberId: params.memberId,
+      ...(params.turnId ? { turnId: params.turnId } : {}),
+    }) as Promise<TeamMemberInterruptResult>,
+  focusTeamMember: (params: { teamId: string; memberId: string }) =>
+    window.roderDesktop.request("team/member/focus", {
+      teamId: params.teamId,
+      memberId: params.memberId,
+    }) as Promise<TeamMemberFocusResult>,
   listSubagentTraces: (threadId: string, turnId: string) =>
     window.roderDesktop.request("turn/subagentTraces/list", {
       threadId,

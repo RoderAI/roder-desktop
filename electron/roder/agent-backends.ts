@@ -904,6 +904,12 @@ export class AgentBackendsManager {
     if (method === "turn/subagentTraces/list") {
       return { traces: [] };
     }
+    if (method === "team/list") {
+      return { data: [], nextCursor: null };
+    }
+    if (method === "team/read") {
+      return { team: null, messages: [] };
+    }
     if (method === "hunk/list") {
       return { hunks: [] };
     }
