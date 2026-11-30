@@ -15,6 +15,7 @@ import {
 } from "react-resizable-panels";
 import { AppSidebar, useSidebarRoderAgents } from "@/components/app-sidebar";
 import { RoderAgentThreadContext } from "@/components/app-shell-context";
+import { CommandPaletteDialog, type CommandPaletteRouteTarget } from "@/components/command-palette-dialog";
 import { FileSearchDialog } from "@/components/file-search-dialog";
 import { ProjectConfigDialog } from "@/components/project-config-dialog";
 import { LinkOpenerProvider } from "@/components/markdown-link";
@@ -47,6 +48,7 @@ import {
 import type { ProjectRoderAgentConfig } from "@/lib/project-roder-agent";
 import { toolPanelWidthBounds, type RouteReviewScope, type RouteWorkspacePanel } from "@/lib/route-search";
 import { useExtensionsStore } from "@/stores/extensions-store";
+import { cn } from "@/lib/utils";
 import type { FolderOption } from "@/lib/workspace-thread-options";
 import type { DesktopAttachment, RoderStatus, RoderThread, RoderThreadGoal, WorkspaceRoot } from "@/types/roder";
 
@@ -83,6 +85,7 @@ export type AppShellLayoutProps = {
   hasMoreThreads: boolean;
   loadingMoreThreads: boolean;
   panelTabs: RouteWorkspacePanel[];
+  commandPaletteOpen?: boolean;
   fileSearchOpen: boolean;
   fileSearchSelectionIntent: FilePanelSelectionIntent | null;
   reviewPath: string;
@@ -107,8 +110,11 @@ export type AppShellLayoutProps = {
   onLoadMoreThreads: () => void;
   onAttachToComposer: (attachment: DesktopAttachment) => void;
   onCreateProject: (params: ProjectRoderAgentConfig) => Promise<void>;
+  onCommandPaletteOpenChange?: (open: boolean) => void;
+  onCompactContext?: () => void;
   onFileSearchOpenChange: (open: boolean) => void;
   onFileSearchSelect: (indexedPath: FilePanelIndexedPath) => void;
+  onNavigateRoute?: (to: CommandPaletteRouteTarget) => void;
   onProjectConfigOpenChange: (open: boolean) => void;
   onProjectPickerOpenChange: (open: boolean) => void;
   onPickProjectFolder: (path: string) => void;
@@ -152,6 +158,7 @@ export function AppShellLayout({
   hasMoreThreads,
   loadingMoreThreads,
   panelTabs,
+  commandPaletteOpen = false,
   fileSearchOpen,
   fileSearchSelectionIntent,
   reviewPath,
@@ -176,8 +183,11 @@ export function AppShellLayout({
   onLoadMoreThreads,
   onAttachToComposer,
   onCreateProject,
+  onCommandPaletteOpenChange = () => {},
+  onCompactContext = () => {},
   onFileSearchOpenChange,
   onFileSearchSelect,
+  onNavigateRoute = () => {},
   onProjectConfigOpenChange,
   onProjectPickerOpenChange,
   onPickProjectFolder,
@@ -458,9 +468,10 @@ export function AppShellLayout({
       style={{ width: sidebarOpen ? sidebarWidth : 0 }}
     >
       <div
-        className="sidebar-shell h-full"
+        className={cn("sidebar-shell h-full", !sidebarOpen && "invisible pointer-events-none")}
         data-open={sidebarOpen ? "true" : undefined}
-        aria-hidden={!sidebarOpen}
+        aria-hidden={!sidebarOpen || undefined}
+        inert={!sidebarOpen ? true : undefined}
         style={{ width: sidebarWidth }}
       >
         <AppSidebar
@@ -693,12 +704,34 @@ export function AppShellLayout({
     />
   );
 
+  const commandPaletteDialog = (
+    <CommandPaletteDialog
+      open={commandPaletteOpen}
+      onOpenChange={onCommandPaletteOpenChange}
+      activeThreadId={activeThreadId}
+      threads={threads}
+      sidebarOpen={sidebarOpen}
+      workspacePanelOpen={workspacePanelOpen}
+      onNewThread={onNewThread}
+      onNewProject={onNewProject}
+      onOpenFileSearch={() => onFileSearchOpenChange(true)}
+      onToggleSidebar={onToggleSidebar}
+      onToggleWorkspacePanel={onToggleWorkspacePanelShell}
+      onCompactContext={onCompactContext}
+      onOpenWorkspacePanel={onOpenWorkspacePanel}
+      onNavigateRoute={onNavigateRoute}
+      onSelectThread={onSelectThread}
+      onOpenSettings={onOpenSettings}
+    />
+  );
+
   if (!useWindowTopBar) {
     return (
       <LinkOpenerProvider openInSideBrowser={onOpenBrowserPreview}>
         {projectPickerDialog}
         {projectDialog}
         {fileSearchDialog}
+        {commandPaletteDialog}
         <div className="relative flex h-screen w-screen overflow-hidden bg-background">
           {sidebarRegion}
           {sidebarResizeHandle}
@@ -715,46 +748,36 @@ export function AppShellLayout({
       {projectPickerDialog}
       {projectDialog}
       {fileSearchDialog}
+      {commandPaletteDialog}
       <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-background">
-        {isFullPageRoute ? (
-          <div className="drag-region flex h-(--desktop-header-height) shrink-0 items-center gap-3 border-b border-border px-4">
-            <button
-              type="button"
-              aria-label="Toggle sidebar"
-              className="no-drag grid size-7 place-items-center rounded-md hover:bg-accent/60"
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft className="size-4" />
-            </button>
-            <span className="text-base font-medium capitalize">{fullPageTitle}</span>
-          </div>
-        ) : (
-          <TopBar
-            reviewChanges={reviewChangesAction}
-            subagentsSummary={subagentsAction}
-            thread={activeThread}
-            goal={activeThreadGoal}
-            threads={threadOptions}
-            folders={folderOptions}
-            activeFolderPath={activeWorkspaceCwd}
-            remoteWorkspace={activeRemoteWorkspace}
-            status={status}
-            workspacePanelOpen={workspacePanelOpen}
-            workspacePanelToggleVisible={workspacePanelToggleVisible}
-            extensionSidebarVisible={extensionSidebarVisible}
-            sidebarOpen={sidebarOpen}
-            placement="window"
-            onNewProject={onNewProject}
-            onNewThread={onNewThread}
-            onOpenBrowserPreview={onOpenBrowserPreview}
-            onOpenSettings={() => onOpenSettings("general")}
-            onRestart={onRestart}
-            onToggleSidebar={onToggleSidebar}
-            onSelectFolder={onSelectFolder}
-            onSelectThread={onSelectThread}
-            onToggleWorkspacePanelShell={onToggleWorkspacePanelShell}
-          />
-        )}
+        <TopBar
+          pageTitle={isFullPageRoute ? fullPageTitle : null}
+          reviewChanges={isFullPageRoute ? undefined : reviewChangesAction}
+          subagentsSummary={isFullPageRoute ? undefined : subagentsAction}
+          thread={activeThread}
+          goal={activeThreadGoal}
+          threads={threadOptions}
+          folders={folderOptions}
+          activeFolderPath={activeWorkspaceCwd}
+          remoteWorkspace={activeRemoteWorkspace}
+          status={status}
+          workspacePanelOpen={workspacePanelOpen}
+          workspacePanelToggleVisible={!isFullPageRoute && workspacePanelToggleVisible}
+          extensionSidebarVisible={extensionSidebarVisible}
+          sidebarOpen={sidebarOpen}
+          placement="window"
+          onNewProject={onNewProject}
+          onNewThread={onNewThread}
+          onOpenBrowserPreview={onOpenBrowserPreview}
+          onOpenCommandPalette={() => onCommandPaletteOpenChange(true)}
+          onOpenFileSearch={() => onFileSearchOpenChange(true)}
+          onOpenSettings={() => onOpenSettings("general")}
+          onRestart={onRestart}
+          onToggleSidebar={onToggleSidebar}
+          onSelectFolder={onSelectFolder}
+          onSelectThread={onSelectThread}
+          onToggleWorkspacePanelShell={onToggleWorkspacePanelShell}
+        />
         <div className="flex min-h-0 flex-1">
           {sidebarRegion}
           {sidebarResizeHandle}

@@ -155,7 +155,7 @@ is not part of `pnpm test`. See [`docs/roders-e2e.md`](docs/roders-e2e.md).
 
 ### The embedded harness
 
-Desktop embeds the published `roder/v0.4.34` release tag. The bundled harness includes the interactive Claude Code and Pi backends, along with the extensions used by Desktop.
+Desktop embeds the published `roder/v0.4.35` release tag. The bundled harness includes the interactive Claude Code and Pi backends, along with the extensions used by Desktop.
 
 To use Claude Code, install the `claude` CLI and run `claude auth login` in a terminal. Choose **Claude Code** from the composer’s agent backend picker or in **Settings → Providers**. Claude Code runs locally in the selected workspace with Desktop’s Full access policy. In an idle Claude conversation, `/workflows` opens Dynamic Workflows, and `/tasks`, `/agents`, and `/subagents` open Claude’s Background view.
 

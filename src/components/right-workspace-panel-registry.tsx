@@ -14,6 +14,7 @@ import type { NativeOverlayOcclusion, RightWorkspacePanelEntry } from "@/compone
 import type { ThreadHunkSummary } from "@/hooks/use-thread-hunk-summary";
 import type { ActiveRemoteWorkspace } from "@/lib/cloud-machines";
 import type { FilePanelSelectionIntent } from "@/lib/file-panel";
+import { currentPlatform, shortcutLabel } from "@/lib/platform-shortcuts";
 import type { RouteReviewScope, RouteWorkspacePanel } from "@/lib/route-search";
 import type { DesktopAttachment, WorkspaceRoot } from "@/types/roder";
 
@@ -90,7 +91,25 @@ export const rightWorkspacePanelEntries: RightWorkspacePanelEntry[] = [
   },
 ];
 
-export function rightWorkspacePanelEntriesForThread(agentId: string | null): RightWorkspacePanelEntry[] {
+export function rightWorkspacePanelEntriesForThread(
+  agentId: string | null,
+  platform: string = currentPlatform(),
+): RightWorkspacePanelEntry[] {
+  const withShortcuts = rightWorkspacePanelEntries.map((entry) => {
+    if (entry.id === "terminal") {
+      return { ...entry, shortcutLabel: shortcutLabel(platform, "J") };
+    }
+    if (entry.id === "review") {
+      return { ...entry, shortcutLabel: shortcutLabel(platform, "G", { mod: true, shift: true }) };
+    }
+    if (entry.id === "files") {
+      return { ...entry, shortcutLabel: shortcutLabel(platform, "E", { mod: true, shift: true }) };
+    }
+    if (entry.id === "subagents") {
+      return { ...entry, shortcutLabel: shortcutLabel(platform, "S", { mod: true, shift: true }) };
+    }
+    return entry;
+  });
   return agentId
     ? [
         {
@@ -99,9 +118,9 @@ export function rightWorkspacePanelEntriesForThread(agentId: string | null): Rig
           description: "Memory, schedules, budgets, and run controls",
           icon: <Settings2 />,
         },
-        ...rightWorkspacePanelEntries,
+        ...withShortcuts,
       ]
-    : rightWorkspacePanelEntries;
+    : withShortcuts;
 }
 
 export type RightWorkspacePanelRenderContext = {

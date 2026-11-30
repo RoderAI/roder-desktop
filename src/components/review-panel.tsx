@@ -6,6 +6,7 @@ import { LayoutAlignLeftIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   AlertCircle,
+  BookmarkPlus,
   ChevronRight,
   Columns2,
   Eye,
@@ -13,7 +14,9 @@ import {
   FileDiff,
   MoreHorizontal,
   RefreshCw,
+  RotateCcw,
   Rows2,
+  Undo2,
 } from "lucide-react";
 import {
   useCallback,
@@ -28,12 +31,22 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { errorMessage } from "@/lib/error-message";
+import { roderIpc } from "@/lib/roder-ipc";
 import { useReviewChanges, type ReviewDiffState, type ReviewFile } from "@/hooks/use-review-changes";
 import { useHorizontalResize } from "@/hooks/use-horizontal-resize";
 import {
@@ -120,6 +133,17 @@ export function ReviewPanel({
   const [fileTreeResizing, setFileTreeResizing] = useState(false);
   const [diffScrollElement, setDiffScrollElement] = useState<HTMLElement | null>(null);
   const [nearbyDiffPaths, setNearbyDiffPaths] = useState<Set<string>>(() => new Set());
+  const [revertTarget, setRevertTarget] = useState<{ path: string; hunks: HunkRecord[] } | null>(null);
+  const [revertHunkChoice, setRevertHunkChoice] = useState<string>("all");
+  const [reverting, setReverting] = useState(false);
+  const [checkpointDialogOpen, setCheckpointDialogOpen] = useState(false);
+  const [checkpointLabel, setCheckpointLabel] = useState("");
+  const [creatingCheckpoint, setCreatingCheckpoint] = useState(false);
+  const [lastCheckpoint, setLastCheckpoint] = useState<{ id: string; label: string; paths: string[] } | null>(null);
+  const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
+  const [restoringCheckpoint, setRestoringCheckpoint] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const fileTreeId = useId();
   const diffScrollRef = useRef<HTMLElement | null>(null);
   const [diffSections] = useState(() => new Map<string, HTMLElement>());
@@ -356,6 +380,109 @@ export function ReviewPanel({
     }));
   }
 
+  const canRollbackHunk =
+    Boolean(threadId) && (appServerMethods.length === 0 || appServerMethods.includes("hunk/rollback"));
+  const canCreateCheckpoint =
+    Boolean(workspaceId && rootId) &&
+    (appServerMethods.length === 0 || appServerMethods.includes("vcs/snapshot/create"));
+  const canRestoreVcs =
+    Boolean(workspaceId && rootId) && (appServerMethods.length === 0 || appServerMethods.includes("vcs/restore"));
+
+  const rollbackHunksByPath = new Map<string, HunkRecord[]>();
+  if (canRollbackHunk) {
+    for (const hunk of threadHunks) {
+      if (hunk.rollback !== "available") continue;
+      const existing = rollbackHunksByPath.get(hunk.path) ?? [];
+      existing.push(hunk);
+      rollbackHunksByPath.set(hunk.path, existing);
+    }
+  }
+
+  function openRevertDialog(path: string): void {
+    setActionError(null);
+    setActionNotice(null);
+    const hunks = rollbackHunksByPath.get(path) ?? [];
+    setRevertHunkChoice(hunks.length === 1 ? hunks[0].id : "all");
+    setRevertTarget({ path, hunks });
+  }
+
+  async function confirmRevert(): Promise<void> {
+    if (!revertTarget || reverting) return;
+    setReverting(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      if (revertTarget.hunks.length > 0 && canRollbackHunk) {
+        const targets =
+          revertHunkChoice === "all"
+            ? [...revertTarget.hunks].reverse()
+            : revertTarget.hunks.filter((hunk) => hunk.id === revertHunkChoice);
+        for (const hunk of targets) {
+          const result = await roderIpc.rollbackHunk(threadId, hunk.id, true);
+          if (!result.rolledBack) {
+            throw new Error(result.error || `Could not revert ${revertTarget.path}.`);
+          }
+        }
+        setActionNotice(
+          targets.length === 1
+            ? `Reverted 1 hunk in ${revertTarget.path}.`
+            : `Reverted ${targets.length} hunks in ${revertTarget.path}.`,
+        );
+      } else if (canRestoreVcs) {
+        await roderIpc.restoreVcsPaths({ workspaceId, id: rootId }, [revertTarget.path]);
+        setActionNotice(`Restored ${revertTarget.path}.`);
+      }
+      setRevertTarget(null);
+      refreshReview();
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setReverting(false);
+    }
+  }
+
+  async function confirmCreateCheckpoint(): Promise<void> {
+    if (!canCreateCheckpoint || creatingCheckpoint) return;
+    setCreatingCheckpoint(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const label = checkpointLabel.trim() || `Checkpoint (${reviewFiles.length} files)`;
+      const paths = reviewFiles.map((file) => file.path);
+      const snapshot = await roderIpc.createVcsSnapshot({ workspaceId, id: rootId }, label, paths);
+      setLastCheckpoint({
+        id: snapshot.id,
+        label: snapshot.label || label,
+        paths,
+      });
+      setCheckpointDialogOpen(false);
+      setCheckpointLabel("");
+      setActionNotice(`Saved checkpoint ${snapshot.label || snapshot.id}.`);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setCreatingCheckpoint(false);
+    }
+  }
+
+  async function confirmRestoreCheckpoint(): Promise<void> {
+    if (!lastCheckpoint || !canRestoreVcs || restoringCheckpoint) return;
+    setRestoringCheckpoint(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const paths = lastCheckpoint.paths.length > 0 ? lastCheckpoint.paths : reviewFiles.map((file) => file.path);
+      await roderIpc.restoreVcsPaths({ workspaceId, id: rootId }, paths);
+      setRestoreDialogOpen(false);
+      setActionNotice(`Restored checkpoint ${lastCheckpoint.label}.`);
+      refreshReview();
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setRestoringCheckpoint(false);
+    }
+  }
+
   useEffect(() => {
     for (const path of diffPathsToLoad) {
       loadDiff(path);
@@ -413,6 +540,40 @@ export function ReviewPanel({
           Unstaged
         </ScopeButton>
         <div className="min-w-0 flex-1" />
+        {canCreateCheckpoint && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+            disabled={creatingCheckpoint || reviewFiles.length === 0}
+            title="Save a VCS checkpoint for the changed files"
+            onClick={() => {
+              setActionError(null);
+              setCheckpointDialogOpen(true);
+            }}
+          >
+            <BookmarkPlus className="size-3.5 shrink-0" />
+            <span>Checkpoint</span>
+          </Button>
+        )}
+        {lastCheckpoint && canRestoreVcs && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+            disabled={restoringCheckpoint}
+            title={`Restore files from checkpoint ${lastCheckpoint.label}`}
+            onClick={() => {
+              setActionError(null);
+              setRestoreDialogOpen(true);
+            }}
+          >
+            <RotateCcw className="size-3.5 shrink-0" />
+            <span>Restore</span>
+          </Button>
+        )}
         <ReviewOptionsMenu
           collapsed={diffsCollapsed}
           diffViewMode={diffViewMode}
@@ -435,6 +596,12 @@ export function ReviewPanel({
       </header>
 
       {listState.status === "error" && <PanelError message={listState.error} />}
+      {actionError && <PanelError message={actionError} />}
+      {actionNotice && (
+        <div role="status" className="border-b border-border bg-muted/30 px-3 py-1.5 text-sm text-foreground">
+          {actionNotice}
+        </div>
+      )}
 
       <div
         className="review-panel-content grid min-h-0 flex-1"
@@ -474,15 +641,131 @@ export function ReviewPanel({
             fallbackCollapsed={diffsCollapsed}
             files={reviewFiles}
             ignoringWhitespace={!showWhitespace}
+            rollbackHunksByPath={rollbackHunksByPath}
+            canRestoreVcs={canRestoreVcs}
             scrollRoot={diffScrollElement}
             onCollapsedChange={setDiffFileCollapsed}
             onLoadFull={loadFullDiff}
             onRefresh={loadDiff}
+            onRevert={openRevertDialog}
             onNearViewportChange={setDiffPathNearViewport}
             onSectionRef={setDiffSectionRef}
           />
         </DiffVirtualizerScrollArea>
       </div>
+
+      <Dialog
+        open={revertTarget !== null}
+        onOpenChange={(open) => {
+          if (!reverting && !open) {
+            setRevertTarget(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Revert changes?</DialogTitle>
+            <DialogDescription>
+              {revertTarget
+                ? `Revert changes in ${revertTarget.path}. This modifies your working tree.`
+                : "Revert selected changes."}
+            </DialogDescription>
+          </DialogHeader>
+          {revertTarget && revertTarget.hunks.length > 1 && (
+            <div className="space-y-1.5">
+              <label className="block text-sm text-muted-foreground" htmlFor="review-revert-hunk-select">
+                Scope
+              </label>
+              <select
+                id="review-revert-hunk-select"
+                value={revertHunkChoice}
+                disabled={reverting}
+                onChange={(event) => setRevertHunkChoice(event.currentTarget.value)}
+                className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="all">All recorded hunks in this file ({revertTarget.hunks.length})</option>
+                {revertTarget.hunks.map((hunk, index) => (
+                  <option key={hunk.id} value={hunk.id}>
+                    Hunk {index + 1} · lines {hunk.newStart}–{hunk.newStart + Math.max(0, hunk.newLines - 1)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={reverting} onClick={() => setRevertTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="warning" disabled={reverting} onClick={() => void confirmRevert()}>
+              {reverting ? "Reverting..." : "Revert"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={checkpointDialogOpen}
+        onOpenChange={(open) => {
+          if (!creatingCheckpoint) {
+            setCheckpointDialogOpen(open);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create checkpoint</DialogTitle>
+            <DialogDescription>
+              Save a VCS snapshot of the {reviewFiles.length} changed {reviewFiles.length === 1 ? "file" : "files"} so
+              you can restore them later.
+            </DialogDescription>
+          </DialogHeader>
+          <input
+            type="text"
+            value={checkpointLabel}
+            disabled={creatingCheckpoint}
+            aria-label="Checkpoint label"
+            placeholder="Checkpoint label (optional)"
+            onChange={(event) => setCheckpointLabel(event.currentTarget.value)}
+            className="h-9 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <DialogFooter>
+            <Button variant="outline" disabled={creatingCheckpoint} onClick={() => setCheckpointDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={creatingCheckpoint} onClick={() => void confirmCreateCheckpoint()}>
+              {creatingCheckpoint ? "Saving..." : "Save checkpoint"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={restoreDialogOpen}
+        onOpenChange={(open) => {
+          if (!restoringCheckpoint) {
+            setRestoreDialogOpen(open);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Restore checkpoint?</DialogTitle>
+            <DialogDescription>
+              {lastCheckpoint
+                ? `Restore working tree changes for ${lastCheckpoint.paths.length} ${lastCheckpoint.paths.length === 1 ? "file" : "files"} from "${lastCheckpoint.label}"?`
+                : "Restore working tree files from the last checkpoint?"}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={restoringCheckpoint} onClick={() => setRestoreDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="warning" disabled={restoringCheckpoint} onClick={() => void confirmRestoreCheckpoint()}>
+              {restoringCheckpoint ? "Restoring..." : "Restore checkpoint"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -712,10 +995,13 @@ function DiffStream({
   fallbackCollapsed,
   files,
   ignoringWhitespace,
+  rollbackHunksByPath,
+  canRestoreVcs,
   scrollRoot,
   onCollapsedChange,
   onRefresh,
   onLoadFull,
+  onRevert,
   onNearViewportChange,
   onSectionRef,
 }: {
@@ -725,10 +1011,13 @@ function DiffStream({
   fallbackCollapsed: boolean;
   files: ReviewFile[];
   ignoringWhitespace: boolean;
+  rollbackHunksByPath: Map<string, HunkRecord[]>;
+  canRestoreVcs: boolean;
   scrollRoot: HTMLElement | null;
   onCollapsedChange: (path: string, collapsed: boolean) => void;
   onLoadFull: (path: string) => void;
   onRefresh: (path: string, options?: { force?: boolean }) => void;
+  onRevert: (path: string) => void;
   onNearViewportChange: (path: string, nearViewport: boolean) => void;
   onSectionRef: (path: string, section: HTMLElement | null) => void;
 }): React.JSX.Element {
@@ -738,22 +1027,27 @@ function DiffStream({
 
   return (
     <div className="min-w-full divide-y divide-border">
-      {files.map((file) => (
-        <DiffFileSection
-          key={file.path}
-          collapsed={collapseOverrides[file.path] ?? fallbackCollapsed}
-          diffState={diffStatesByPath[file.path] ?? { status: "idle", patch: "" }}
-          diffOptions={diffOptions}
-          file={file}
-          ignoringWhitespace={ignoringWhitespace}
-          scrollRoot={scrollRoot}
-          onCollapsedChange={onCollapsedChange}
-          onLoadFull={onLoadFull}
-          onNearViewportChange={onNearViewportChange}
-          onRefresh={onRefresh}
-          onSectionRef={onSectionRef}
-        />
-      ))}
+      {files.map((file) => {
+        const revertible = (rollbackHunksByPath.get(file.path)?.length ?? 0) > 0 || canRestoreVcs;
+        return (
+          <DiffFileSection
+            key={file.path}
+            collapsed={collapseOverrides[file.path] ?? fallbackCollapsed}
+            diffState={diffStatesByPath[file.path] ?? { status: "idle", patch: "" }}
+            diffOptions={diffOptions}
+            file={file}
+            ignoringWhitespace={ignoringWhitespace}
+            canRevert={revertible}
+            scrollRoot={scrollRoot}
+            onCollapsedChange={onCollapsedChange}
+            onLoadFull={onLoadFull}
+            onNearViewportChange={onNearViewportChange}
+            onRefresh={onRefresh}
+            onRevert={onRevert}
+            onSectionRef={onSectionRef}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -764,10 +1058,12 @@ function DiffFileSection({
   diffOptions,
   file,
   ignoringWhitespace,
+  canRevert,
   scrollRoot,
   onCollapsedChange,
   onRefresh,
   onLoadFull,
+  onRevert,
   onNearViewportChange,
   onSectionRef,
 }: {
@@ -776,10 +1072,12 @@ function DiffFileSection({
   diffOptions: ReviewDiffOptions;
   file: ReviewFile;
   ignoringWhitespace: boolean;
+  canRevert: boolean;
   scrollRoot: HTMLElement | null;
   onCollapsedChange: (path: string, collapsed: boolean) => void;
   onLoadFull: (path: string) => void;
   onRefresh: (path: string, options?: { force?: boolean }) => void;
+  onRevert: (path: string) => void;
   onNearViewportChange: (path: string, nearViewport: boolean) => void;
   onSectionRef: (path: string, section: HTMLElement | null) => void;
 }): React.JSX.Element {
@@ -828,9 +1126,11 @@ function DiffFileSection({
         diffOptions={diffOptions}
         file={file}
         ignoringWhitespace={ignoringWhitespace}
+        canRevert={canRevert}
         onLoadFull={() => onLoadFull(file.path)}
         onCollapsedChange={() => onCollapsedChange(file.path, !collapsed)}
         onRefresh={() => onRefresh(file.path, { force: true })}
+        onRevert={() => onRevert(file.path)}
       />
     </section>
   );
@@ -842,18 +1142,22 @@ function DiffFileBody({
   diffOptions,
   file,
   ignoringWhitespace,
+  canRevert,
   onCollapsedChange,
   onRefresh,
   onLoadFull,
+  onRevert,
 }: {
   collapsed: boolean;
   diffState: ReviewDiffState;
   diffOptions: ReviewDiffOptions;
   file: ReviewFile;
   ignoringWhitespace: boolean;
+  canRevert: boolean;
   onCollapsedChange: () => void;
   onLoadFull: () => void;
   onRefresh: () => void;
+  onRevert: () => void;
 }): React.JSX.Element {
   // Preserve options identity for PatchDiff while still allowing each file to override collapse state.
   const fileDiffOptions = useMemo(() => ({ ...diffOptions, collapsed }), [collapsed, diffOptions]);
@@ -861,7 +1165,7 @@ function DiffFileBody({
   if (file.binary) {
     return (
       <>
-        <FallbackFileHeader file={file} />
+        <FallbackFileHeader file={file} canRevert={canRevert} onRevert={onRevert} />
         <InlineText>Binary file cannot be previewed.</InlineText>
       </>
     );
@@ -869,7 +1173,7 @@ function DiffFileBody({
   if (diffState.status === "error") {
     return (
       <>
-        <FallbackFileHeader file={file} />
+        <FallbackFileHeader file={file} canRevert={canRevert} onRevert={onRevert} />
         <div className="space-y-3 p-4">
           <PanelError message={diffState.error} inline />
           <Button variant="outline" size="sm" onClick={onRefresh}>
@@ -883,7 +1187,7 @@ function DiffFileBody({
   if (diffState.status === "loading" && !diffState.patch) {
     return (
       <>
-        <FallbackFileHeader file={file} loading />
+        <FallbackFileHeader file={file} loading canRevert={canRevert} onRevert={onRevert} />
         <InlineText>Loading diff…</InlineText>
       </>
     );
@@ -898,7 +1202,7 @@ function DiffFileBody({
         : "Loading diff...";
     return (
       <>
-        <FallbackFileHeader file={file} />
+        <FallbackFileHeader file={file} canRevert={canRevert} onRevert={onRevert} />
         <InlineText>{emptyMessage}</InlineText>
       </>
     );
@@ -906,7 +1210,7 @@ function DiffFileBody({
   if (diffState.status === "ready" && diffState.truncated) {
     return (
       <>
-        <FallbackFileHeader file={file} />
+        <FallbackFileHeader file={file} canRevert={canRevert} onRevert={onRevert} />
         <div className="space-y-3 p-4">
           <PanelError message="This diff is too large to render completely in the first page." inline />
           <Button variant="outline" size="sm" onClick={onLoadFull}>
@@ -924,9 +1228,31 @@ function DiffFileBody({
       renderHeaderPrefix={() => (
         <DiffFileCollapseButton collapsed={collapsed} filePath={file.path} onToggle={onCollapsedChange} />
       )}
+      renderHeaderMetadata={
+        canRevert ? () => <DiffFileRevertButton filePath={file.path} onRevert={onRevert} /> : undefined
+      }
       disableWorkerPool
       className="block min-w-full"
     />
+  );
+}
+
+function DiffFileRevertButton({ filePath, onRevert }: { filePath: string; onRevert: () => void }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`Revert ${filePath}`}
+      title={`Revert ${filePath}`}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onRevert();
+      }}
+    >
+      <Undo2 className="size-3.5 shrink-0" />
+      <span>Revert</span>
+    </button>
   );
 }
 
@@ -1020,7 +1346,17 @@ function ReviewOptionsMenu({
   );
 }
 
-function FallbackFileHeader({ file, loading = false }: { file: ReviewFile; loading?: boolean }): React.JSX.Element {
+function FallbackFileHeader({
+  file,
+  loading = false,
+  canRevert = false,
+  onRevert,
+}: {
+  file: ReviewFile;
+  loading?: boolean;
+  canRevert?: boolean;
+  onRevert?: () => void;
+}): React.JSX.Element {
   return (
     <div className="flex min-h-11 items-center gap-2 border-b border-border px-3">
       <FileDiff className="size-4 shrink-0 text-muted-foreground" />
@@ -1029,6 +1365,7 @@ function FallbackFileHeader({ file, loading = false }: { file: ReviewFile; loadi
         {file.oldPath && <div className="truncate text-base text-muted-foreground">Renamed from {file.oldPath}</div>}
       </div>
       <StatusPill status={file.status} />
+      {canRevert && onRevert && <DiffFileRevertButton filePath={file.path} onRevert={onRevert} />}
       {loading && <RefreshCw className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
     </div>
   );

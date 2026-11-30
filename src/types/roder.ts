@@ -555,11 +555,15 @@ export type RoderThreadItemEvent = {
 
 export type RoderModel = {
   id: string;
+  rawId?: string;
   name: string;
   displayName?: string;
   description?: string;
   backend?: AgentBackendId;
   modelProvider: string;
+  upstreamProvider?: string;
+  modelRef?: string;
+  contextWindow?: number | null;
   defaultReasoningEffort?: string;
   reasoningEfforts?: string[];
   isDefault?: boolean;
@@ -689,6 +693,90 @@ export type InferenceRoutingDecisionEvent = {
   selectedSelection: ModelSelection;
   decision: InferenceRoutingDecision;
   timestamp: string;
+};
+
+export type InferenceRoutingStatusResult = {
+  threadId: string;
+  turnId?: string | null;
+  active: boolean;
+  decisionCount: number;
+  routerId?: string | null;
+  latestOutcome?: InferenceRoutingOutcome | null;
+  defaultSelection?: ModelSelection | null;
+  selectedSelection?: ModelSelection | null;
+  latestDecision?: InferenceRoutingDecisionEvent | null;
+  summary?: {
+    text: string;
+    notes?: string[];
+    truncated?: boolean;
+  } | null;
+};
+
+export type ThreadCompactResult = {
+  compacted: boolean;
+  reason?: string | null;
+  estimatedTokensBefore: number;
+  estimatedTokensAfter: number;
+};
+
+export type ThreadGoalSetParams = {
+  objective?: string;
+  status?: RoderThreadGoalStatus;
+  tokenBudget?: number | null;
+};
+
+export type ThreadGoalSetResult = {
+  goal: RoderThreadGoal;
+};
+
+export type ThreadGoalClearResult = {
+  cleared: boolean;
+};
+
+export type ThreadForkOptions = {
+  name?: string;
+  fromTurnId?: string;
+  provider?: string;
+  providerConfig?: Record<string, unknown>;
+};
+
+export type ThreadForkResult = {
+  thread: RoderThread;
+  fork: unknown;
+  warnings?: string[];
+};
+
+export type HunkRollbackResult = {
+  rolledBack: boolean;
+  error?: string | null;
+};
+
+export type VcsSnapshot = {
+  providerId: string;
+  id: string;
+  label?: string | null;
+};
+
+export type VcsOperationResult = {
+  providerId: string;
+  message?: string | null;
+};
+
+export type WorkflowRunSummary = {
+  runId: string;
+  status: string;
+  title?: string | null;
+  phaseCount?: number;
+  completedPhaseCount?: number;
+  agentCount?: number;
+  completedAgentCount?: number;
+  failedAgentCount?: number;
+  concurrencyPeak?: number;
+  elapsedMs?: number;
+};
+
+export type WorkflowsListResult = {
+  runs: WorkflowRunSummary[];
 };
 
 // Engine efforts are per model (see ProviderModelDescriptor.reasoningEfforts). The known names are
@@ -1378,7 +1466,14 @@ export type AntigravityStatus = {
 };
 
 export type AppCommand = {
-  command: "newProject" | "newThread" | "openSettings" | "openBrowser" | "openFileSearch" | "checkForUpdates";
+  command:
+    | "newProject"
+    | "newThread"
+    | "openSettings"
+    | "openBrowser"
+    | "openFileSearch"
+    | "openCommandPalette"
+    | "checkForUpdates";
 };
 
 export type { AppUpdateStatus } from "@/lib/app-update";

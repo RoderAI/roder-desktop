@@ -1,7 +1,8 @@
-import { Check, ChevronDown, ChevronRight, Plus, RefreshCcw, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, RefreshCcw, Trash2, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useMountEffect } from "@/hooks/use-mount-effect";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { useRoderStore } from "@/stores/roder-store";
 import { cn } from "@/lib/utils";
 
@@ -126,7 +127,13 @@ function McpScopeSection({ scope }: { scope: ConfigScope }): React.JSX.Element {
           <h2 className="text-base font-medium">{scope.label}</h2>
           <p className="mt-0.5 text-base text-muted-foreground">{scope.subtitle}</p>
         </div>
-        <Button variant="ghost" size="sm" disabled={loading || saving} onClick={() => void load()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Refresh ${scope.label}`}
+          disabled={loading || saving}
+          onClick={() => void load()}
+        >
           <RefreshCcw className={cn("size-3.5", loading && "animate-spin")} />
         </Button>
       </header>
@@ -145,10 +152,7 @@ function McpScopeSection({ scope }: { scope: ConfigScope }): React.JSX.Element {
         ))}
 
         {addingNew ? (
-          <AddServerForm
-            onAdd={(name, entry) => void addServer(name, entry)}
-            onCancel={() => setAddingNew(false)}
-          />
+          <AddServerForm onAdd={(name, entry) => void addServer(name, entry)} onCancel={() => setAddingNew(false)} />
         ) : (
           <button
             type="button"
@@ -196,7 +200,8 @@ function McpServerRow({
             <span className="text-base font-medium text-foreground">{server.name}</span>
             <button
               type="button"
-              className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+              className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100"
+              aria-label={`Remove ${server.name}`}
               title="Remove server"
               onClick={() => setConfirmRemove(true)}
             >
@@ -211,16 +216,22 @@ function McpServerRow({
             <span className="truncate max-w-[320px]" title={commandPreview}>
               {commandPreview}
             </span>
-            {envCount > 0 && <span className="shrink-0">· {envCount} env var{envCount > 1 ? "s" : ""}</span>}
-            {showDetails ? (
-              <ChevronDown className="size-3 shrink-0" />
-            ) : (
-              <ChevronRight className="size-3 shrink-0" />
+            {envCount > 0 && (
+              <span className="shrink-0">
+                · {envCount} env var{envCount > 1 ? "s" : ""}
+              </span>
             )}
+            {showDetails ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
           </button>
         </div>
 
-        <EnableSwitch checked={server.enabled} disabled={disabled} onChange={onToggle} />
+        <Switch
+          checked={server.enabled}
+          disabled={disabled}
+          showCheckIcon
+          aria-label={server.enabled ? `Disable ${server.name}` : `Enable ${server.name}`}
+          onCheckedChange={onToggle}
+        />
       </div>
 
       {showDetails && (
@@ -248,7 +259,9 @@ function McpServerRow({
 
       {confirmRemove && (
         <div className="flex items-center justify-between border-t border-border/50 bg-destructive/5 px-5 py-3">
-          <span className="text-base text-foreground">Remove <strong>{server.name}</strong>?</span>
+          <span className="text-base text-foreground">
+            Remove <strong>{server.name}</strong>?
+          </span>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => setConfirmRemove(false)}>
               Cancel
@@ -330,7 +343,12 @@ function AddServerForm({
     <div className="border-t border-border bg-muted/20 px-5 py-4">
       <div className="mb-4 flex items-center justify-between">
         <h3 className="text-base font-medium">Add MCP Server</h3>
-        <button type="button" className="text-muted-foreground hover:text-foreground" onClick={onCancel}>
+        <button
+          type="button"
+          aria-label="Close"
+          className="rounded-md p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={onCancel}
+        >
           <X className="size-4" />
         </button>
       </div>
@@ -342,7 +360,7 @@ function AddServerForm({
             type="text"
             placeholder="server-name"
             value={name}
-            className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-base text-foreground shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+            className="w-full rounded-md bg-background px-3 py-1.5 text-base text-foreground ring-1 ring-border/70 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
             onKeyDown={(e: React.KeyboardEvent) => e.key === "Enter" && submit()}
           />
@@ -353,7 +371,7 @@ function AddServerForm({
             type="text"
             placeholder="npx"
             value={command}
-            className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-base text-foreground shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+            className="w-full rounded-md bg-background px-3 py-1.5 text-base text-foreground ring-1 ring-border/70 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCommand(e.target.value)}
           />
         </FieldRow>
@@ -363,7 +381,7 @@ function AddServerForm({
             type="text"
             placeholder="-y @my/mcp-server"
             value={argsRaw}
-            className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-base text-foreground shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+            className="w-full rounded-md bg-background px-3 py-1.5 text-base text-foreground ring-1 ring-border/70 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setArgsRaw(e.target.value)}
           />
         </FieldRow>
@@ -373,7 +391,7 @@ function AddServerForm({
             placeholder={"API_KEY=\nANOTHER_VAR=value"}
             value={envRaw}
             rows={2}
-            className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-base text-foreground shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50 resize-none"
+            className="w-full resize-none rounded-md bg-background px-3 py-1.5 text-base text-foreground ring-1 ring-border/70 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEnvRaw(e.target.value)}
           />
         </FieldRow>
@@ -424,40 +442,6 @@ function McpServerAvatar({ name }: { name: string }): React.JSX.Element {
     >
       {letter}
     </div>
-  );
-}
-
-function EnableSwitch({
-  checked,
-  disabled,
-  onChange,
-}: {
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      className={cn(
-        "relative h-6 w-10 shrink-0 overflow-hidden rounded-full transition-colors",
-        checked ? "bg-primary" : "bg-muted",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
-      disabled={disabled}
-      aria-pressed={checked}
-      aria-label={checked ? "Disable server" : "Enable server"}
-      onClick={() => onChange(!checked)}
-    >
-      <span
-        className={cn(
-          "absolute left-0 top-1 flex size-4 items-center justify-center rounded-full bg-white text-primary transition-transform",
-          checked ? "translate-x-5" : "translate-x-1",
-        )}
-      >
-        {checked && <Check className="size-3" />}
-      </span>
-    </button>
   );
 }
 

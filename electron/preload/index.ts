@@ -130,6 +130,7 @@ export type { AppUpdateStatus } from "../../src/lib/app-update";
 import { homedir, hostname } from "node:os";
 
 let nextWorktreeRequestId = 0;
+let appServerEventSubscribers = 0;
 
 const api = {
   platform: process.platform,
@@ -295,8 +296,23 @@ const api = {
   },
   onAppServerEvent: (callback: (event: AppServerEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, appServerEvent: AppServerEvent) => callback(appServerEvent);
+    let active = true;
     ipcRenderer.on("appserver:event", listener);
-    return () => ipcRenderer.removeListener("appserver:event", listener);
+    appServerEventSubscribers += 1;
+    if (appServerEventSubscribers === 1) {
+      void ipcRenderer.invoke("appserver:setEventStreamEnabled", true).catch(() => undefined);
+    }
+    return () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      ipcRenderer.removeListener("appserver:event", listener);
+      appServerEventSubscribers = Math.max(0, appServerEventSubscribers - 1);
+      if (appServerEventSubscribers === 0) {
+        void ipcRenderer.invoke("appserver:setEventStreamEnabled", false).catch(() => undefined);
+      }
+    };
   },
   onAppCommand: (callback: (command: AppCommand) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, command: AppCommand) => callback(command);

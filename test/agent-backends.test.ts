@@ -15,6 +15,10 @@ import {
   type ExternalBackendClient,
 } from "../electron/roder/agent-backends";
 import { normalizeExternalBackendModels, type ExternalAgentBackendId } from "../electron/roder/desktop-backend";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NativeModelPicker } from "../src/components/native-model-picker";
+import { buildModelPickerGroups, chooseModelPickerItem } from "../src/lib/model-picker";
 
 // oxlint-disable-next-line typescript/no-explicit-any -- loose signature for test doubles
 type AnyFn = (...args: any[]) => any;
@@ -966,5 +970,120 @@ describe("AgentBackendsManager", () => {
     expect(client.request).toHaveBeenCalledWith("model/select", {
       selection: { type: "manual", provider: "antigravity", model: "gemini-3.1-pro" },
     });
+  });
+
+  it("preserves real upstreamProvider & canonical modelRef on external backend models and enables 1-step cross-backend selection", async () => {
+    const agClient = new FakeBackendClient();
+    const codexClient = new FakeBackendClient();
+    agClient.request.mockImplementation(async (method: string) => {
+      if (method === "model/list") {
+        return {
+          models: [
+            {
+              backend: "antigravity",
+              modelProvider: "google",
+              id: "gemini-2.5-pro",
+              name: "Gemini 2.5 Pro",
+              isDefault: true,
+            },
+            {
+              backend: "antigravity",
+              modelProvider: "anthropic",
+              id: "claude-sonnet-4-5",
+              name: "Claude Sonnet 4.5",
+            },
+          ],
+        };
+      }
+      return {};
+    });
+    codexClient.request.mockImplementation(async (method: string) => {
+      if (method === "model/list") {
+        return {
+          models: [
+            {
+              backend: "codex",
+              modelProvider: "openai",
+              id: "gpt-6.2-sol",
+              name: "GPT-6.2-Sol",
+              isDefault: true,
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    const manager = new AgentBackendsManager({
+      createClient: (backend) => (backend === "codex" ? codexClient : agClient),
+      findRuntime: (backend) => `/usr/local/bin/${backend}`,
+    });
+
+    const agStatus = await manager.connectBackend("antigravity");
+    const codexStatus = await manager.connectBackend("codex");
+
+    expect(agStatus.models).toMatchObject([
+      {
+        id: "gemini-2.5-pro",
+        backend: "antigravity",
+        modelProvider: "antigravity",
+        upstreamProvider: "google",
+        modelRef: "antigravity/google/gemini-2.5-pro",
+      },
+      {
+        id: "claude-sonnet-4-5",
+        backend: "antigravity",
+        modelProvider: "antigravity",
+        upstreamProvider: "anthropic",
+        modelRef: "antigravity/anthropic/claude-sonnet-4-5",
+      },
+    ]);
+    expect(codexStatus.models[0]).toMatchObject({
+      id: "gpt-6.2-sol",
+      backend: "codex",
+      modelProvider: "codex",
+      upstreamProvider: "openai",
+      modelRef: "codex/openai/gpt-6.2-sol",
+    });
+
+    // NativeModelPicker groups Antigravity models by real upstreamProvider (Google, Anthropic)
+    // and exposes Codex under "Other connected backends" with canonical modelRef.
+    const pickerHtml = renderToStaticMarkup(
+      React.createElement(NativeModelPicker, {
+        models: agStatus.models,
+        otherBackendModels: codexStatus.models,
+        selectedModel: "gemini-2.5-pro",
+        selectedModelProvider: "antigravity",
+        onDismiss: () => undefined,
+        onSelect: () => undefined,
+      }),
+    );
+    expect(pickerHtml).toContain(">Google<");
+    expect(pickerHtml).toContain(">Anthropic<");
+    expect(pickerHtml).toContain("Other connected backends");
+    expect(pickerHtml).toContain("codex/openai/gpt-6.2-sol");
+
+    // buildModelPickerGroups + chooseModelPickerItem performs 1-step cross-backend selection.
+    const groups = buildModelPickerGroups(
+      agStatus.models,
+      [{ id: "antigravity", name: "Antigravity", authType: "none", authenticated: true }],
+      [],
+      {
+        activeBackend: "antigravity",
+        agentBackends: { codex: codexStatus },
+      },
+    );
+    expect(groups.map((group) => group.label)).toEqual(["Google", "Anthropic", "Other connected backends"]);
+    const codexItem = groups[2]?.items[0];
+    expect(codexItem?.type).toBe("model");
+
+    const onCrossBackendChange = vi.fn<(backend: string, model: string, provider?: string) => void>();
+    chooseModelPickerItem(codexItem!, {
+      onChange: () => undefined,
+      onAutoChange: () => undefined,
+      onProviderSetup: () => undefined,
+      onCrossBackendChange,
+    });
+    expect(onCrossBackendChange).toHaveBeenCalledWith("codex", "gpt-6.2-sol", "codex");
   });
 });

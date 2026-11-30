@@ -18,6 +18,7 @@ export type SwarmPanelProps = {
   threadId: string;
   initialTab?: SwarmTabId;
   snapshotOverride?: SwarmSnapshot;
+  threadRunningOverride?: boolean;
 };
 
 const EMPTY_TRACES: SubagentTraceView[] = [];
@@ -29,6 +30,7 @@ export function SwarmPanel({
   threadId,
   initialTab = "overview",
   snapshotOverride,
+  threadRunningOverride,
 }: SwarmPanelProps): React.JSX.Element {
   if (snapshotOverride) {
     const hasLiveControls = snapshotOverride.owners.some((owner) => owner.canMessage || owner.canInterrupt);
@@ -36,6 +38,7 @@ export function SwarmPanel({
       <SwarmPanelContent
         key={threadId}
         snapshot={snapshotOverride}
+        threadRunning={Boolean(threadRunningOverride)}
         initialTab={initialTab}
         showRefresh={hasLiveControls}
         onRefresh={
@@ -94,12 +97,15 @@ function ConnectedSwarmPanel({
     supportsTeamControls,
   });
 
+  const threadRunning = thread?.status?.type === "running";
+
   return (
     <>
       {threadId ? <SwarmThreadHydrator key={threadId} threadId={threadId} /> : null}
       <SwarmPanelContent
         key={threadId}
         snapshot={snapshot}
+        threadRunning={threadRunning}
         initialTab={initialTab}
         showRefresh={supportsTeamHydration}
         onRefresh={
@@ -129,6 +135,7 @@ function SwarmThreadHydrator({ threadId }: { threadId: string }): null {
 
 function SwarmPanelContent({
   snapshot,
+  threadRunning = false,
   initialTab,
   showRefresh,
   onRefresh,
@@ -136,6 +143,7 @@ function SwarmPanelContent({
   onInterruptOwner,
 }: {
   snapshot: SwarmSnapshot;
+  threadRunning?: boolean;
   initialTab: SwarmTabId;
   showRefresh: boolean;
   onRefresh?: () => Promise<void>;
@@ -160,17 +168,23 @@ function SwarmPanelContent({
         dotClass: "bg-emerald-500 animate-pulse",
         textClass: "text-emerald-700 dark:text-emerald-400",
       }
-    : hasAttention
+    : threadRunning
       ? {
-          label: "Attention",
-          dotClass: "bg-amber-500",
-          textClass: "text-amber-700 dark:text-amber-400",
+          label: "Working",
+          dotClass: "bg-emerald-500 animate-pulse",
+          textClass: "text-emerald-700 dark:text-emerald-400",
         }
-      : {
-          label: "Idle",
-          dotClass: "bg-muted-foreground/45",
-          textClass: "text-muted-foreground",
-        };
+      : hasAttention
+        ? {
+            label: "Attention",
+            dotClass: "bg-amber-500",
+            textClass: "text-amber-700 dark:text-amber-400",
+          }
+        : {
+            label: "Idle",
+            dotClass: "bg-muted-foreground/45",
+            textClass: "text-muted-foreground",
+          };
 
   const handleRefresh = async (): Promise<void> => {
     if (!onRefresh || refreshing) return;

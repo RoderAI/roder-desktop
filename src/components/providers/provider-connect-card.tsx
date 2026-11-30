@@ -1,4 +1,4 @@
-import { ClipboardCopy, ExternalLink, KeyRound, LoaderCircle, RefreshCw } from "lucide-react";
+import { ExternalLink, KeyRound, LoaderCircle, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BackendSetupPanel } from "@/components/providers/backend-setup-panel";
 import { ProviderLogo } from "@/components/provider-logo";
@@ -501,16 +501,9 @@ function ClaudeCliNote({
 
   if (ready) {
     return (
-      <div className="flex flex-col gap-3">
-        <p className="text-base text-muted-foreground">
-          Claude Code is installed. If you have not signed in yet, run <code className="font-mono text-sm">claude</code>{" "}
-          in a terminal once and complete the login.
-        </p>
-        <Button variant="ghost" className="self-start" onClick={() => void navigator.clipboard?.writeText("claude")}>
-          <ClipboardCopy className="size-4" />
-          Copy command
-        </Button>
-      </div>
+      <p className="text-base text-muted-foreground">
+        Connected through your local Claude Code CLI session. Models from your Claude subscription are ready to use.
+      </p>
     );
   }
 

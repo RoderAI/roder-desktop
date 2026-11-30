@@ -1,5 +1,16 @@
 import * as React from "react";
-import { Check, Compass, ExternalLink, ListFilter, PackagePlus, Plus, RefreshCw, Settings } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  Compass,
+  ExternalLink,
+  ListFilter,
+  PackagePlus,
+  Plus,
+  RefreshCw,
+  Settings,
+  X,
+} from "lucide-react";
 import {
   PluginActionContent,
   immediatePluginActionState,
@@ -338,6 +349,56 @@ export function MarketplaceSettingsDialog({
         <LocalMarketplaceForm loading={loading} onAdd={onAdd} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function MarketplaceErrorBanner({
+  error,
+  loading,
+  onRetry,
+  onDismiss,
+}: {
+  error: string;
+  loading: boolean;
+  onRetry: () => Promise<void> | void;
+  onDismiss?: () => void;
+}): React.JSX.Element {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-destructive/10 px-4 py-2 text-base text-destructive"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 flex-1 break-words font-normal">{error}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="rounded-lg border-destructive/30 bg-background text-foreground hover:bg-accent/60"
+          disabled={loading}
+          onClick={() => void onRetry()}
+        >
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          Retry
+        </Button>
+        {onDismiss && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="rounded-md text-destructive hover:bg-destructive/15 hover:text-destructive"
+            aria-label="Dismiss error"
+            title="Dismiss error"
+            onClick={onDismiss}
+          >
+            <X className="size-3.5" />
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

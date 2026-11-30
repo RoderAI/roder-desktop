@@ -165,7 +165,12 @@ export function OnboardingFlow(): React.JSX.Element {
 
   return (
     <div className="fixed inset-0 z-[80] flex flex-col bg-background text-foreground">
-      <header className="drag-region flex h-(--desktop-header-height) shrink-0 items-center justify-between gap-6 pl-20 pr-40">
+      <header
+        className={cn(
+          "drag-region flex h-(--desktop-header-height) shrink-0 items-center justify-between gap-6",
+          typeof window !== "undefined" && window.roderDesktop?.platform === "darwin" ? "pl-20 pr-40" : "px-8",
+        )}
+      >
         <div className="flex items-center gap-2">
           <img src={roderAppIcon} alt="" className="size-5 rounded-md" draggable={false} />
           <span className="text-base font-medium">Roder</span>
@@ -182,7 +187,7 @@ export function OnboardingFlow(): React.JSX.Element {
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-8 px-8 pb-10 pt-8">
+        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-8 px-8 pb-24 pt-8">
           <div key={step} ref={contentRef} tabIndex={-1} className="onboarding-step flex flex-col gap-8 outline-none">
             {step === "welcome" && <OnboardingWelcomeStep />}
             {step === "providers" && (

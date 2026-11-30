@@ -1,4 +1,4 @@
-import { CornerDownRight, GitBranch } from "lucide-react";
+import { CornerDownRight, GitBranch, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/dialog";
 import { piSessionRows, type PiSessionPage } from "@/lib/pi-session-tree";
 import { roderIpc } from "@/lib/roder-ipc";
+import { useRoderStore } from "@/stores/roder-store";
+import type { RoderThread } from "@/types/roder";
 
 export function PiSessionControls({
   threadId,
@@ -27,6 +29,7 @@ export function PiSessionControls({
   const [treeError, setTreeError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [branchingEntryId, setBranchingEntryId] = useState<string | null>(null);
   const requestId = useRef(0);
 
   useEffect(
@@ -80,6 +83,27 @@ export function PiSessionControls({
     }
   }
 
+  async function branchFromEntry(entryId?: string): Promise<void> {
+    if (busy || branchingEntryId !== null) return;
+    const marker = entryId ?? "__leaf__";
+    setBranchingEntryId(marker);
+    setTreeError(null);
+    try {
+      const result = (await window.roderDesktop.request("thread/branch", {
+        threadId,
+        ...(entryId ? { fromTurnId: entryId } : {}),
+      })) as { thread?: RoderThread };
+      setOpen(false);
+      if (result?.thread?.id) {
+        await useRoderStore.getState().selectThread(result.thread.id);
+      }
+    } catch (error) {
+      setTreeError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBranchingEntryId(null);
+    }
+  }
+
   async function cancelRetry(): Promise<void> {
     if (!retryTurn || retryTurn !== turnId) return;
     try {
@@ -126,7 +150,7 @@ export function PiSessionControls({
           <DialogHeader>
             <DialogTitle>Pi session tree</DialogTitle>
             <DialogDescription>
-              Pi's saved conversation branches. The current path is highlighted when its leaf is loaded.
+              Pi's saved conversation branches. Click an entry to branch into a new thread from that point.
             </DialogDescription>
           </DialogHeader>
           {treeError && (
@@ -139,29 +163,42 @@ export function PiSessionControls({
             <ol className="max-h-80 min-w-0 overflow-auto rounded-lg border border-border">
               {rows.map(({ entry, branchDepth, label, active }) => {
                 const leaf = page?.leafId === entry.id;
+                const isBranching = branchingEntryId === entry.id;
                 return (
                   <li
                     key={entry.id}
                     aria-current={leaf ? "location" : undefined}
-                    className={`flex items-center gap-2 border-b border-border py-2 pr-2 last:border-b-0 ${
-                      active ? "bg-accent/60" : ""
-                    }`}
-                    style={{ paddingInlineStart: `${0.5 + Math.min(branchDepth, 8) * 0.75}rem` }}
+                    className={`border-b border-border last:border-b-0 ${active ? "bg-accent/60" : ""}`}
                   >
-                    {entry.parentId && (
-                      <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="min-w-0 flex-1 break-words">
-                      {label || entry.role || entry.kind.replaceAll("_", " ")}
-                      {active && <span className="sr-only">, current path</span>}
-                    </span>
-                    {leaf && <span className="shrink-0 text-sm text-muted-foreground">Current leaf</span>}
-                    <code
-                      className="shrink-0 text-sm text-muted-foreground"
-                      title={entry.parentId ? `Parent: ${entry.parentId}` : "Root entry"}
+                    <button
+                      type="button"
+                      disabled={busy || branchingEntryId !== null}
+                      onClick={() => void branchFromEntry(entry.id)}
+                      className="flex w-full items-center gap-2 py-2 pr-2 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+                      style={{ paddingInlineStart: `${0.5 + Math.min(branchDepth, 8) * 0.75}rem` }}
+                      title={`Branch thread from ${entry.id}`}
                     >
-                      {entry.id}
-                    </code>
+                      {entry.parentId && (
+                        <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="min-w-0 flex-1 break-words">
+                        {label || entry.role || entry.kind.replaceAll("_", " ")}
+                        {active && <span className="sr-only">, current path</span>}
+                      </span>
+                      {isBranching ? (
+                        <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+                      ) : leaf ? (
+                        <span className="shrink-0 text-sm text-muted-foreground">Current leaf</span>
+                      ) : (
+                        <span className="shrink-0 text-sm text-muted-foreground">Branch</span>
+                      )}
+                      <code
+                        className="shrink-0 text-sm text-muted-foreground"
+                        title={entry.parentId ? `Parent: ${entry.parentId}` : "Root entry"}
+                      >
+                        {entry.id}
+                      </code>
+                    </button>
                   </li>
                 );
               })}
@@ -172,16 +209,29 @@ export function PiSessionControls({
               Loading entries...
             </p>
           )}
-          {page?.nextCursor && (
+          <div className="flex items-center justify-between gap-2">
+            {page?.nextCursor ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading || branchingEntryId !== null}
+                onClick={() => void load(page.nextCursor ?? undefined)}
+              >
+                Load more
+              </Button>
+            ) : (
+              <div />
+            )}
             <Button
               size="sm"
               variant="outline"
-              disabled={loading}
-              onClick={() => void load(page.nextCursor ?? undefined)}
+              disabled={busy || branchingEntryId !== null}
+              onClick={() => void branchFromEntry()}
             >
-              Load more
+              <GitBranch className="size-3.5" />
+              {branchingEntryId === "__leaf__" ? "Branching..." : "Branch from current"}
             </Button>
-          )}
+          </div>
         </DialogContent>
       </Dialog>
     </>
