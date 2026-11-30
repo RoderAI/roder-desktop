@@ -22,7 +22,6 @@ const environmentKeyTable: ReadonlyArray<{ providerId: string; label: string; en
   { providerId: "opencode-go", label: "OpenCode Go", envVars: ["OPENCODE_GO_API_KEY"] },
   { providerId: "cursor", label: "Cursor", envVars: ["CURSOR_API_KEY", "RODER_CURSOR_API_KEY"] },
   { providerId: "synthetic", label: "Synthetic", envVars: ["SYNTHETIC_API_KEY", "RODER_SYNTHETIC_API_KEY"] },
-  { providerId: "poolside", label: "Poolside", envVars: ["POOLSIDE_API_KEY"] },
   { providerId: "roder-cloud", label: "Roder Cloud", envVars: ["RODER_CLOUD_API_KEY"] },
   { providerId: "xiaomi-mimo", label: "Xiaomi MiMo", envVars: ["XIAOMI_MIMO_API_KEY"] },
 ];

@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from "node:path";
 import type { RoderModel, RoderThread } from "../../src/types/roder";
 import { isClaudeCliSignedIn, locateClaudeCli } from "../onboarding/claude-cli";
 import {
+  normalizeExternalBackendModels,
   prepareExternalBackendCatalog,
   type AgentBackendId,
   type ExternalAgentBackendId,
@@ -667,7 +668,7 @@ export class AgentBackendsManager {
         const result = (await slot.client.request("model/list", {})) as {
           models?: ExternalBackendModelRecord[];
         };
-        const models = (result?.models ?? []).filter((model) => Boolean(model?.id) && model.modelProvider === backend);
+        const models = normalizeExternalBackendModels(result?.models, backend);
         if (models.length > 0) {
           slot.models = models;
           slot.state = "connected";
@@ -931,7 +932,7 @@ export class AgentBackendsManager {
 
     if (method === "model/select" || method === "providers/select") {
       const cleaned = stripAgentBackendField(params);
-      return client.request(method, cleaned);
+      return client.request(method, this.#rewriteExternalModelSelectParams(backend, method, cleaned));
     }
 
     if (method === "thread/start") {
@@ -1173,11 +1174,91 @@ export class AgentBackendsManager {
     return slot.client;
   }
 
+  #rewriteExternalModelSelectParams(
+    backend: ExternalAgentBackendId,
+    method: "model/select" | "providers/select",
+    cleaned: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (method === "providers/select") {
+      const resolved = this.#resolveExternalSelectionTarget(backend, cleaned.provider, cleaned.model);
+      if (!resolved) {
+        return cleaned;
+      }
+      return {
+        ...cleaned,
+        backend: resolved.backend,
+        provider: resolved.provider,
+        ...(resolved.model !== undefined ? { model: resolved.model } : {}),
+      };
+    }
+
+    if (!isRecord(cleaned.selection) || cleaned.selection.type !== "manual") {
+      return cleaned;
+    }
+    const resolved = this.#resolveExternalSelectionTarget(backend, cleaned.selection.provider, cleaned.selection.model);
+    if (!resolved) {
+      return cleaned;
+    }
+    return {
+      ...cleaned,
+      selection: {
+        ...cleaned.selection,
+        backend: resolved.backend,
+        provider: resolved.provider,
+        ...(resolved.model !== undefined ? { model: resolved.model } : {}),
+      },
+    };
+  }
+
+  #resolveExternalSelectionTarget(
+    backend: ExternalAgentBackendId,
+    provider: unknown,
+    model: unknown,
+  ): { backend: ExternalAgentBackendId; provider: string; model?: string } | null {
+    if (normalizeId(provider) !== backend) {
+      return null;
+    }
+    const models = this.#slots[backend].models;
+    const requestedModel = typeof model === "string" && model.trim() ? model.trim() : undefined;
+    const record = requestedModel
+      ? models.find((entry) => entry.id === requestedModel || entry.rawId === requestedModel)
+      : (models.find((entry) => entry.isDefault) ?? models[0]);
+
+    if (record) {
+      if (record.backend !== backend) {
+        return null;
+      }
+      return {
+        backend,
+        provider: record.modelProvider,
+        ...(requestedModel !== undefined ? { model: record.rawId ?? record.id } : {}),
+      };
+    }
+
+    if (
+      backend === "pi" &&
+      requestedModel &&
+      (models.length === 0 || models.some((entry) => entry.backend === backend))
+    ) {
+      const slash = requestedModel.indexOf("/");
+      if (slash > 0 && slash < requestedModel.length - 1) {
+        return {
+          backend,
+          provider: requestedModel.slice(0, slash),
+          model: requestedModel.slice(slash + 1),
+        };
+      }
+    }
+
+    return null;
+  }
+
   #domainModels(backend: ExternalAgentBackendId): RoderModel[] {
     return this.#slots[backend].models.map((model) => ({
       id: model.id,
       name: model.name || model.id,
       description: model.description,
+      backend,
       modelProvider: backend,
       defaultReasoningEffort: model.defaultReasoningEffort || undefined,
       reasoningEfforts: model.reasoningEfforts,
@@ -1205,11 +1286,21 @@ export class AgentBackendsManager {
   ): RoderThread {
     const saved = this.#threads.get(thread.id);
     const now = Math.floor(Date.now() / 1000);
+    const rawModel = thread.model || saved?.model || fallback?.model || "";
+    const normalizedModel =
+      backend === "pi" &&
+      rawModel &&
+      !rawModel.includes("/") &&
+      typeof thread.modelProvider === "string" &&
+      thread.modelProvider.trim() &&
+      normalizeId(thread.modelProvider) !== "pi"
+        ? `${thread.modelProvider.trim()}/${rawModel}`
+        : rawModel;
     return {
       ...thread,
       agentBackend: backend,
       modelProvider: backend,
-      model: thread.model || saved?.model || fallback?.model || "",
+      model: normalizedModel,
       preview: thread.preview || saved?.preview || fallback?.preview || "",
       cwd: thread.cwd || saved?.cwd || fallback?.cwd || "",
       workspaceId: thread.workspaceId || saved?.workspaceId || fallback?.workspaceId || null,

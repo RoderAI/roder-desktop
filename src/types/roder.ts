@@ -558,6 +558,7 @@ export type RoderModel = {
   name: string;
   displayName?: string;
   description?: string;
+  backend?: AgentBackendId;
   modelProvider: string;
   defaultReasoningEffort?: string;
   reasoningEfforts?: string[];
