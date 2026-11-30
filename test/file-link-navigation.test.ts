@@ -1,7 +1,14 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
-import { resolveWorkspaceFilePath } from "../src/components/file-panel";
+import {
+  clearCachedOpenFilePanelEvent,
+  consumePendingOpenFileForRoots,
+  ensureModuleOpenFileListener,
+  FilePanel,
+  peekCachedOpenFilePanelEvent,
+  resolveWorkspaceFilePath,
+} from "../src/components/file-panel";
 import { decorateHighlightedCodeHtml, FileViewer } from "../src/components/file-panel/file-viewer";
 import {
   clearPendingOpenFileIntent,
@@ -9,17 +16,20 @@ import {
   dispatchOpenFilePanel,
   parseFileLinkTarget,
   parseInlineCodeFileReference,
+  peekPendingOpenFileIntent,
   RODER_OPEN_FILE_PANEL_EVENT,
   type OpenFilePanelEventDetail,
 } from "../src/components/markdown-link";
 import { MessageContent } from "../src/components/message-content";
 import type { WorkspaceRoot } from "../src/types/roder";
+import { workspaceFileMethods } from "./file-panel-fixtures";
 
 const originalWindow = globalThis.window;
 
 afterEach(() => {
   globalThis.window = originalWindow;
   clearPendingOpenFileIntent();
+  clearCachedOpenFilePanelEvent();
 });
 
 describe("File link parsing", () => {
@@ -217,5 +227,66 @@ describe("FilePanel path normalization and FileViewer line highlighting", () => 
     expect(decorated).toContain('<span class="line" data-line="1">one</span>');
     expect(decorated).toContain('<span class="line" data-line="2" data-highlighted="true"');
     expect(decorated).toContain('<span class="line" data-line="3">three</span>');
+  });
+
+  test("preserves raw roder:open-file-panel events across cold mount with empty roots until roots arrive", () => {
+    const target = new EventTarget();
+    globalThis.window = target as unknown as Window & typeof globalThis;
+    ensureModuleOpenFileListener();
+
+    window.dispatchEvent(
+      new CustomEvent<OpenFilePanelEventDetail>(RODER_OPEN_FILE_PANEL_EVENT, {
+        detail: { path: "file:///repo/src/app.ts", line: 3 },
+      }),
+    );
+
+    expect(peekCachedOpenFilePanelEvent()).toMatchObject({ path: "file:///repo/src/app.ts", line: 3 });
+
+    // Initial cold mount with empty roots must NOT drop the cached intent.
+    const emptyMarkup = renderToStaticMarkup(
+      React.createElement(FilePanel, {
+        workspaceId: "ws-cold",
+        roots: [],
+        selectedRootId: "",
+        appServerMethods: workspaceFileMethods,
+      }),
+    );
+    expect(emptyMarkup).toContain("No workspace");
+    expect(consumePendingOpenFileForRoots([])).toBeNull();
+    expect(peekCachedOpenFilePanelEvent()).toMatchObject({ path: "file:///repo/src/app.ts", line: 3 });
+
+    // Once workspace roots populate, the cached intent resolves to app.ts line 3 and clears caches.
+    const roots: WorkspaceRoot[] = [{ id: "r1", name: "repo", path: "/repo" }];
+    const resolved = consumePendingOpenFileForRoots(roots);
+    expect(resolved).toEqual({
+      indexedPath: { rootId: "r1", relativePath: "src/app.ts", kind: "file" },
+      line: 3,
+    });
+    expect(peekCachedOpenFilePanelEvent()).toBeNull();
+    expect(peekPendingOpenFileIntent()).toBeNull();
+
+    const viewerHtml = renderToStaticMarkup(
+      React.createElement(FileViewer, {
+        state: {
+          status: "text",
+          selection: { rootId: resolved!.indexedPath.rootId, relativePath: resolved!.indexedPath.relativePath },
+          label: "repo/src/app.ts",
+          content: { status: "text", text: "const a = 1;\nconst b = 2;\nconst c = 3;\n", bytes: 39 },
+          markdownViewMode: "source",
+        },
+        lineHighlight: { line: resolved!.line!, requestId: 1 },
+        onMarkdownViewModeChange: () => {},
+      }),
+    );
+    expect(viewerHtml).toContain('data-line="3" data-highlighted="true"');
+
+    // Unresolvable intents are cleared once roots are non-empty so stale paths do not linger.
+    window.dispatchEvent(
+      new CustomEvent<OpenFilePanelEventDetail>(RODER_OPEN_FILE_PANEL_EVENT, {
+        detail: { path: "file:///outside/secret.ts", line: 1 },
+      }),
+    );
+    expect(consumePendingOpenFileForRoots(roots)).toBeNull();
+    expect(peekCachedOpenFilePanelEvent()).toBeNull();
   });
 });

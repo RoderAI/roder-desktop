@@ -1,9 +1,10 @@
 import { useMatch, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryStates, type SetValues } from "nuqs";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AppShellContextValue } from "@/components/app-shell-context";
 import type { AppShellLayoutProps } from "@/components/app-shell-layout";
 import type { CommandPaletteRouteTarget } from "@/components/command-palette-dialog";
+import { cachePendingOpenFilePanelEvent, resolveWorkspaceFilePath } from "@/components/file-panel";
 import { useExtensionThemes } from "@/hooks/use-extension-themes";
 import { activeThreadMessagesSnapshot, useRoderAgent } from "@/hooks/use-roder-agent";
 import { useThreadHunkSummary } from "@/hooks/use-thread-hunk-summary";
@@ -630,13 +631,22 @@ export function useAppShellController(): AppShellController {
     [activeWorkspaceRef.workspaceId, setRouteSearch],
   );
 
-  useEffect(
-    () =>
-      registerOpenFilePanelListener(window, () => {
-        void setRouteSearch((current) => openWorkspacePanelTab(current, "files"), { history: "replace" });
-      }),
-    [setRouteSearch],
-  );
+  const handleOpenFilePanelEvent = useEffectEvent((detail: OpenFilePanelEventDetail) => {
+    cachePendingOpenFilePanelEvent(detail);
+    const resolved = resolveWorkspaceFilePath(detail.path, activeWorkspaceRoots);
+    if (resolved) {
+      setFileSearchSelectionIntent((current) => ({
+        id: (current?.id ?? 0) + 1,
+        workspaceId: activeWorkspaceRef.workspaceId,
+        indexedPath: resolved,
+        ...(detail.line !== undefined ? { line: detail.line } : {}),
+        ...(detail.endLine !== undefined ? { endLine: detail.endLine } : {}),
+      }));
+    }
+    void setRouteSearch((current) => openWorkspacePanelTab(current, "files"), { history: "replace" });
+  });
+
+  useEffect(() => registerOpenFilePanelListener(window, handleOpenFilePanelEvent), []);
 
   useEffect(() => {
     return roderIpc.onNotification((notification) => {

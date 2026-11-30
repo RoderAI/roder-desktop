@@ -45,11 +45,12 @@ export async function readLayoutDiagnostics(
   }
   try {
     const layout = await roderIpc.designSnapshotLayout(workspaceId, rootId);
-    const nodes = layout.nodes.map((node) => ({
+    const rawNodes = Array.isArray(layout?.nodes) ? layout.nodes : [];
+    const nodes = rawNodes.map((node) => ({
       id: node.id,
       name: node.name,
       type: node.type,
-      problems: node.problems,
+      problems: Array.isArray(node.problems) ? node.problems : [],
     }));
     return {
       status: "ok",

@@ -41,27 +41,39 @@ export function Button({
   asChild = false,
   children,
   className,
+  nativeButton,
   ref,
+  render,
   variant,
   size,
   ...props
 }: ButtonProps & { ref?: React.Ref<React.ElementRef<typeof BaseButton>> }): React.JSX.Element {
   const hasIconWithText = buttonHasIconWithText(children);
   const iconBalanceClass = hasIconWithText && size !== "icon" ? "pl-2.5 pr-3 [&_svg]:size-3.5" : undefined;
+  const resolvedRender = asChild && React.isValidElement(children) ? children : render;
+  const resolvedNativeButton =
+    nativeButton ?? (React.isValidElement(resolvedRender) ? resolvedRender.type === "button" : undefined);
 
   if (asChild && React.isValidElement(children)) {
     return (
       <BaseButton
         className={cn(buttonVariants({ variant, size }), iconBalanceClass, className)}
+        nativeButton={resolvedNativeButton}
         ref={ref}
-        render={children}
+        render={resolvedRender}
         {...props}
       />
     );
   }
 
   return (
-    <BaseButton className={cn(buttonVariants({ variant, size }), iconBalanceClass, className)} ref={ref} {...props}>
+    <BaseButton
+      className={cn(buttonVariants({ variant, size }), iconBalanceClass, className)}
+      nativeButton={resolvedNativeButton}
+      ref={ref}
+      render={resolvedRender}
+      {...props}
+    >
       {children}
     </BaseButton>
   );

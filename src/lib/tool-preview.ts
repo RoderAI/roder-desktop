@@ -27,7 +27,9 @@ export function summarizeApplyPatch(patch: string | undefined): ApplyPatchSummar
     }
   }
 
-  return files.length > 0 || additions > 0 || deletions > 0 ? { files: uniqueStrings(files), additions, deletions } : null;
+  return files.length > 0 || additions > 0 || deletions > 0
+    ? { files: uniqueStrings(files), additions, deletions }
+    : null;
 }
 
 export type ToolPreviewKind = "text" | "patch";
@@ -82,8 +84,77 @@ export function normalizeApplyPatchPreview(patch: string): string | undefined {
   return normalized.length > 0 ? `${normalized.join("\n")}\n` : undefined;
 }
 
-export function splitUnifiedDiffFiles(patch: string): string[] {
+function rewriteMnemonicGitHeaderLine(line: string): string {
+  const match = /^diff --git ("?)([iowc12ab])\/(.+?)("?) ("?)([iowc12ab])\/(.+?)("?)$/u.exec(line);
+  if (!match) {
+    return line;
+  }
+  const [
+    ,
+    leftOpenQuote,
+    leftPrefix,
+    leftPath,
+    leftCloseQuote,
+    rightOpenQuote,
+    rightPrefix,
+    rightPath,
+    rightCloseQuote,
+  ] = match;
+  const normalizedLeft = /^[iowc12]$/u.test(leftPrefix) ? "a" : leftPrefix;
+  const normalizedRight = /^[iowc12]$/u.test(rightPrefix) ? "b" : rightPrefix;
+  if (normalizedLeft === leftPrefix && normalizedRight === rightPrefix) {
+    return line;
+  }
+  return `diff --git ${leftOpenQuote}${normalizedLeft}/${leftPath}${leftCloseQuote} ${rightOpenQuote}${normalizedRight}/${rightPath}${rightCloseQuote}`;
+}
+
+/**
+ * Rewrites git `diff.mnemonicPrefix` headers (`i/`, `w/`, `c/`, `o/`, `1/`, `2/`)
+ * to canonical `a/` and `b/` prefixes for `@pierre/diffs`, leaving hunk body lines
+ * and `/dev/null` headers untouched.
+ */
+export function normalizeUnifiedDiffPatch(patch: string): string {
   const lines = patch.replace(/\r\n/g, "\n").split("\n");
+  let inHeader = true;
+  let changed = false;
+
+  const normalized = lines.map((line) => {
+    if (line.startsWith("diff --git ")) {
+      inHeader = true;
+      const rewritten = rewriteMnemonicGitHeaderLine(line);
+      if (rewritten !== line) {
+        changed = true;
+      }
+      return rewritten;
+    }
+    if (inHeader) {
+      if (line.startsWith("@@ ")) {
+        inHeader = false;
+        return line;
+      }
+      if (line.startsWith("--- ") && !/^--- \/dev\/null(?:$|\t)/u.test(line)) {
+        const rewritten = line.replace(/^--- ("?)[iowc12]\//u, "--- $1a/");
+        if (rewritten !== line) {
+          changed = true;
+        }
+        return rewritten;
+      }
+      if (line.startsWith("+++ ") && !/^\+\+\+ \/dev\/null(?:$|\t)/u.test(line)) {
+        const rewritten = line.replace(/^\+\+\+ ("?)[iowc12]\//u, "+++ $1b/");
+        if (rewritten !== line) {
+          changed = true;
+        }
+        return rewritten;
+      }
+    }
+    return line;
+  });
+
+  return changed ? normalized.join("\n") : patch;
+}
+
+export function splitUnifiedDiffFiles(patch: string): string[] {
+  const lines = normalizeUnifiedDiffPatch(patch).replace(/\r\n/g, "\n").split("\n");
   const files: string[] = [];
   let current: string[] = [];
 

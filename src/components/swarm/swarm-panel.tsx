@@ -101,9 +101,9 @@ function ConnectedSwarmPanel({
 
   return (
     <>
-      {threadId ? <SwarmThreadHydrator key={threadId} threadId={threadId} /> : null}
+      {threadId ? <SwarmThreadHydrator key={`hydrator:${threadId}`} threadId={threadId} /> : null}
       <SwarmPanelContent
-        key={threadId}
+        key={`content:${threadId}`}
         snapshot={snapshot}
         threadRunning={threadRunning}
         initialTab={initialTab}
