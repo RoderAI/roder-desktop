@@ -93,6 +93,46 @@ const issues = [
   { id: "issue-2", number: 2, title: "Fix the  README\nlink", threadIds: ["worker-released"] },
 ] satisfies Pick<Issue, "id" | "number" | "title" | "threadIds">[];
 
+test("first send keeps the conversation model and updates the sidebar when the utility title arrives", async () => {
+  const opening = "please can you redo the navigation sidebar";
+  let finishTitle!: (title: string) => void;
+  const titleResult = new Promise<string>((resolve) => { finishTitle = resolve; });
+  const request = vi.fn<(method: string, params?: unknown) => Promise<unknown>>(async (method) => {
+    if (method === "turn/start") return { turnId: "turn-1" };
+    if (method === "desktop/thread/title/generate") return titleResult;
+    return {};
+  });
+  const { useRoderStore } = await launchRenderer(request);
+  const untitled = thread("ordinary", null);
+  const models = [
+    { id: "claude-opus", name: "Claude Opus", modelProvider: "anthropic" },
+    { id: "claude-haiku", name: "Claude Haiku", modelProvider: "anthropic" },
+  ];
+  useRoderStore.setState({
+    activeThreadId: untitled.id,
+    threads: [untitled],
+    threadDetails: { [untitled.id]: untitled },
+    models,
+    selectedModel: models[0].id,
+    selectedModelProvider: models[0].modelProvider,
+  });
+
+  await useRoderStore.getState().sendPrompt(opening);
+  expect(request).toHaveBeenCalledWith("turn/start", expect.objectContaining({ model: "claude-opus" }));
+  expect(request).toHaveBeenCalledWith("desktop/thread/title/generate", {
+    provider: "anthropic", model: "claude-haiku", prompt: opening,
+  });
+  expect(useRoderStore.getState().threads[0].name).toBe(opening);
+  finishTitle("Redesign the navigation sidebar");
+  await vi.waitFor(() => expect(useRoderStore.getState().threads[0].name).toBe("Redesign the navigation sidebar"));
+
+  const refreshed = thread(untitled.id, opening);
+  useRoderStore.setState({ threads: [refreshed], threadDetails: { [refreshed.id]: refreshed } });
+  expect(useRoderStore.getState().threads[0].name).toBe("Redesign the navigation sidebar");
+  await useRoderStore.getState().sendPrompt("Also update the filters");
+  expect(request.mock.calls.filter(([method]) => method === "desktop/thread/title/generate")).toHaveLength(1);
+});
+
 test("the engine's titles for Roder threads start with the app's own text", () => {
   // The bug: these are what the sidebar showed after a restart.
   expect(roderFirstMessage).toMatch(/^\[Roder turn context: added by the app, not typed by the user\] You/);

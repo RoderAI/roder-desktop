@@ -1,4 +1,4 @@
-// Titles the app keeps for the threads it starts for Roders.
+// Titles the app keeps for sessions, Roders, and workers.
 //
 // The engine titles a thread from its first user message, cut at about 70
 // characters, and has no request to set a title. A Roder's first message
@@ -16,6 +16,7 @@ import type { RoderAgent } from "@/types/roder-agents";
 
 export type RoderThreadRole = "roder" | "worker";
 export type RoderThreadTitle = { title: string; role: RoderThreadRole };
+export type GeneratedSessionTitle = { title: string; openingPreviews: string[] };
 
 /** What the app knows about its Roder threads, by thread id. */
 export type RoderThreadTitles = {
@@ -70,12 +71,24 @@ type TitledThread = Pick<RoderThread, "id" | "name" | "preview" | "roderTitle">;
 /**
  * The thread with the app's title, when it is a Roder thread or a worker: from
  * `titles` when the app knows it, else from the engine's title with the app's
- * text taken out. Any other thread is returned as it is.
+ * text taken out. An ordinary session may replace its opening-message preview
+ * with a generated title, but not a distinct title returned by its backend.
  */
-export function withRoderThreadTitle<T extends TitledThread>(thread: T, titles: RoderThreadTitles | null): T {
+export function withRoderThreadTitle<T extends TitledThread>(
+  thread: T,
+  titles: RoderThreadTitles | null,
+  generatedTitle?: GeneratedSessionTitle,
+): T {
   const engineName = thread.roderTitle ? thread.roderTitle.engineName : (thread.name ?? null);
   const enginePreview = thread.roderTitle ? thread.roderTitle.enginePreview : thread.preview;
-  const next = desktopTitle(thread.id, engineName, enginePreview, titles);
+  const named = engineName?.trim();
+  const replacesPreview =
+    !named ||
+    /^untitled (agent|thread)$/i.test(named) ||
+    generatedTitle?.openingPreviews.includes(harnessOpeningPreview(named));
+  const next =
+    desktopTitle(thread.id, engineName, enginePreview, titles) ??
+    (generatedTitle && replacesPreview ? { role: "generated" as const, title: generatedTitle.title } : null);
   if (!next) {
     if (!thread.roderTitle) return thread;
     const { roderTitle: _origin, ...rest } = thread;
@@ -89,6 +102,18 @@ export function withRoderThreadTitle<T extends TitledThread>(thread: T, titles: 
     preview: next.title,
     roderTitle: { role: next.role, engineName, enginePreview },
   };
+}
+
+// Match the harness's whitespace-folded preview, including its 72-character
+// truncation. Renderer and external backend previews can instead use a first line.
+export function openingMessagePreviews(prompt: string, optimisticPreview: string): string[] {
+  return [...new Set([harnessOpeningPreview(prompt), harnessOpeningPreview(optimisticPreview)])].filter(Boolean);
+}
+
+function harnessOpeningPreview(text: string): string {
+  const folded = text.trim().replace(/\s+/g, " ");
+  const chars = Array.from(folded);
+  return chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX - 3).join("")}...` : folded;
 }
 
 function desktopTitle(

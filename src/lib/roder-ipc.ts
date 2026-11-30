@@ -945,6 +945,8 @@ export const roderIpc = {
       limit: options.limit,
     }) as Promise<SubagentTraceReadResult>,
   listTasks: () => window.roderDesktop.request("tasks/list", {}) as Promise<TasksListResult>,
+  generateSessionTitle: (input: { prompt: string; provider: string; model: string }) =>
+    window.roderDesktop.request("desktop/thread/title/generate", input) as Promise<string | null>,
   getTask: (taskId: string) => window.roderDesktop.request("tasks/get", { task_id: taskId }) as Promise<TasksGetResult>,
   listProcesses: (includeCompleted = false) =>
     window.roderDesktop.request("processes/list", { includeCompleted }) as Promise<ProcessesListResult>,

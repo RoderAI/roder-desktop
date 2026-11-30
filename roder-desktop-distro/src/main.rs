@@ -10,12 +10,11 @@
 //! of the local `~/w/roder` checkout, while leaving a single, supported place to
 //! register desktop-specific extensions through `roder::run_distribution`.
 
+mod session_title;
+
 fn main() -> anyhow::Result<()> {
     roder::run_distribution(roder::DistributionOptions {
-        // No desktop-specific extensions today; the stock upstream CLI is
-        // bundled verbatim. Add `Arc<dyn roder::RoderExtension>` entries here to
-        // ship desktop-only tools without forking upstream roder.
-        extra_extensions: Vec::new(),
+        extra_extensions: vec![std::sync::Arc::new(session_title::SessionTitleExtension)],
         // Keep upstream provider resolution (env / user config).
         inference_providers: None,
     })

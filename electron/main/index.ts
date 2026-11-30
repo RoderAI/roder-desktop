@@ -20,6 +20,7 @@ import { BrowserManager } from "../browser/browser-manager";
 import { savePngDataUrl } from "../attachment-images";
 import { createThreadHistoryService, type ThreadHistoryPage } from "../threads/thread-history";
 import { createThreadHistoryIndexService } from "../threads/thread-history-index";
+import { generateSessionTitle } from "../threads/session-titles";
 import {
   browserProviderFromRequestParams,
   browserToolThreadId,
@@ -1401,6 +1402,9 @@ function maybeNotifyRemoteFilesChanged(method: string, params: unknown): void {
 }
 
 async function handleRoderRequest(method: string, params: unknown): Promise<unknown> {
+  if (method === "desktop/thread/title/generate") {
+    return generateSessionTitle((taskMethod, taskParams) => roder.request(taskMethod, taskParams), params);
+  }
   const backends = getAgentBackends();
   await backends.hydrate();
   if (method === "desktop/thread/history/index" || method === "desktop/thread/history/range") {

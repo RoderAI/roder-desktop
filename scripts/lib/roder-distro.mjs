@@ -20,6 +20,7 @@ export const configPath = resolve(repoRoot, "roder-distro-config.toml");
 // has indexed the package version.
 const DISTRO_REGISTRY_DEP_RE = /^(\s*roder\s*=\s*)"([^"]+)"(.*)$/m;
 const DISTRO_GIT_DEP_RE = /^(\s*roder\s*=\s*)\{([^\n]+)\}(.*)$/m;
+const DISTRO_GIT_API_DEP_RE = /^(\s*roder-api\s*=\s*)\{([^\n]+)\}(.*)$/m;
 
 // Strip a trailing `# comment` while respecting double-quoted strings.
 function stripComment(line) {
@@ -153,14 +154,17 @@ export function setDistroVersion(version) {
   writeFileSync(configPath, setTomlValue(readFileSync(configPath, "utf8"), "roder", "version", version));
   const { manifestPath, text } = readPinnedVersion(config.distroDir);
   const expected = expectedDependency({ ...config, version });
-  const replacement = `$1${expected.kind === "registry" ? `"${expected.value}"` : expected.value}$3`;
-  if (DISTRO_REGISTRY_DEP_RE.test(text)) {
-    writeFileSync(manifestPath, text.replace(DISTRO_REGISTRY_DEP_RE, replacement));
-  } else if (DISTRO_GIT_DEP_RE.test(text)) {
-    writeFileSync(manifestPath, text.replace(DISTRO_GIT_DEP_RE, replacement));
-  } else {
+  const dependency = DISTRO_REGISTRY_DEP_RE.test(text) ? DISTRO_REGISTRY_DEP_RE : DISTRO_GIT_DEP_RE;
+  if (!dependency.test(text)) {
     throw new Error(`Could not find the \`roder\` dependency in ${manifestPath}`);
   }
+  const replacement = `$1${expected.kind === "registry" ? `"${expected.value}"` : expected.value}$3`;
+  let manifest = text.replace(dependency, replacement);
+  if (expected.kind === "git") {
+    const api = expectedDependency({ ...config, version, crate: "roder-api" });
+    manifest = manifest.replace(DISTRO_GIT_API_DEP_RE, `$1${api.value}$3`);
+  }
+  writeFileSync(manifestPath, manifest);
   return { configPath, manifestPath, version };
 }
 

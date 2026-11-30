@@ -187,7 +187,7 @@ export type RoderThread = {
    * (src/lib/roder-thread-titles.ts). `name` and `preview` then hold the app's title, and this
    * keeps the engine's.
    */
-  roderTitle?: { role: "roder" | "worker"; engineName: string | null; enginePreview: string };
+  roderTitle?: { role: "roder" | "worker" | "generated"; engineName: string | null; enginePreview: string };
 };
 
 export type RoderThreadGoalStatus = "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";

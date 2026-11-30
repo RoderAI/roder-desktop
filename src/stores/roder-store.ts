@@ -4,7 +4,14 @@ import { persist, type PersistStorage, type StorageValue } from "zustand/middlew
 import { roderIpc } from "@/lib/roder-ipc";
 import { roderAgentsIpc } from "@/lib/roder-agents-ipc";
 import { useIssuesStore } from "@/lib/issues-ipc";
-import { roderThreadTitles, withRoderThreadTitle, type RoderThreadTitles } from "@/lib/roder-thread-titles";
+import {
+  openingMessagePreviews,
+  roderThreadTitles,
+  withRoderThreadTitle,
+  type GeneratedSessionTitle,
+  type RoderThreadTitles,
+} from "@/lib/roder-thread-titles";
+import { resolveUtilityModel } from "@/lib/utility-model";
 import type { RoderAgent } from "@/types/roder-agents";
 import { worktreeMatchesFolder, type DraftWorktree, type WorktreeSetupStep } from "@/lib/local-worktrees";
 import { commandInvocationText, type CommandInvocation } from "@/lib/roder-commands";
@@ -128,6 +135,8 @@ type RoderStore = {
   backendSetup: BackendSetupState;
   /** Blocklist of provider-qualified model keys the user hid. Empty = all visible. */
   hiddenModelIds: string[];
+  utilityModel: string;
+  sessionTitles: Record<string, GeneratedSessionTitle>;
   defaultModel: string;
   defaultModelProvider: string;
   defaultSelectionMode: ModelSelectionMode;
@@ -193,6 +202,7 @@ type RoderStore = {
   setAgentSwarmMode: (enabled: boolean) => Promise<void>;
   saveDefaults: () => Promise<void>;
   setModelVisibility: (modelId: string, visible: boolean) => void;
+  setUtilityModel: (model: string) => void;
   resetVisibleModels: () => void;
   refreshProviders: () => Promise<void>;
   configureProvider: (provider: string, apiKey: string) => Promise<void>;
@@ -628,6 +638,8 @@ export const useRoderStore = create<RoderStore>()(
       agentBackends: initialAgentBackends,
       backendSetup: initialBackendSetup,
       hiddenModelIds: [],
+      utilityModel: "auto",
+      sessionTitles: {},
       defaultModel: "",
       defaultModelProvider: "",
       defaultSelectionMode: initialManualSelection,
@@ -1359,6 +1371,7 @@ export const useRoderStore = create<RoderStore>()(
               ? "antigravity"
               : "roder";
         const switchingBackend = Boolean(threadId && activeThread) && threadBackendFor(activeThread) !== targetBackend;
+        const firstPrompt = !threadId || switchingBackend || (activeThread && isUntitledThread(activeThread));
         let markedTurnStarting = false;
 
         if (threadId !== "" && !switchingBackend && isThreadRunning(activeThread)) {
@@ -1418,6 +1431,28 @@ export const useRoderStore = create<RoderStore>()(
           });
           if (!started.turnId) {
             throw new Error("roder app-server did not return a turn");
+          }
+          if (firstPrompt && text) {
+            const { models, utilityModel } = get();
+            const utility = resolveUtilityModel(models, utilityModel, turnModel?.modelProvider);
+            if (utility) {
+              const titledThreadId = threadId;
+              void roderIpc.generateSessionTitle({
+                prompt: text.slice(0, 2_000),
+                provider: utility.modelProvider,
+                model: utility.id,
+              })
+                .then((title) => {
+                  if (!title) return;
+                  const generated = { title, openingPreviews: openingMessagePreviews(text, optimisticThreadPreview(text)) };
+                  set((state) =>
+                    state.sessionTitles[titledThreadId] ? state : {
+                      sessionTitles: { ...state.sessionTitles, [titledThreadId]: generated },
+                    },
+                  );
+                })
+                .catch(() => { /* The conversation continues with its prompt preview. */ });
+            }
           }
           const userImages = attachments.flatMap((attachment) =>
             attachment.imageUrl ? [{ imageUrl: attachment.imageUrl }] : [],
@@ -1656,6 +1691,7 @@ export const useRoderStore = create<RoderStore>()(
           };
         }),
       resetVisibleModels: () => set({ hiddenModelIds: [] }),
+      setUtilityModel: (utilityModel) => set({ utilityModel }),
       refreshProviders: async () => {
         const [providerResult, modelResult] = await Promise.all([
           roderIpc.listProviders(),
@@ -2081,6 +2117,8 @@ export const useRoderStore = create<RoderStore>()(
         backStack: state.backStack,
         forwardStack: state.forwardStack,
         hiddenModelIds: state.hiddenModelIds,
+        utilityModel: state.utilityModel,
+        sessionTitles: state.sessionTitles,
         workspaces: state.workspaces,
         selectedWorkspaceId: state.selectedWorkspaceId,
         selectedRootId: state.selectedRootId,
@@ -2092,25 +2130,25 @@ export const useRoderStore = create<RoderStore>()(
   ),
 );
 
-// The app's own titles for Roder threads and workers (roder-thread-titles.ts). Threads arrive here
+// The app's own titles for sessions, Roders, and workers. Threads arrive here
 // from many places (lists, reads, notifications), each with the engine's title, so the titles are
 // put on after every change instead of at each of them. Only threads that changed are looked at.
 useRoderStore.subscribe((state, previous) => {
   const titles = state.roderThreadTitles;
-  const recheck = titles !== previous.roderThreadTitles;
+  const recheck = titles !== previous.roderThreadTitles || state.sessionTitles !== previous.sessionTitles;
   if (!recheck && state.threads === previous.threads && state.threadDetails === previous.threadDetails) return;
   const previousThreads = new Set(recheck ? [] : previous.threads);
   let threadsChanged = false;
   const threads = state.threads.map((thread) => {
     if (previousThreads.has(thread)) return thread;
-    const titled = withRoderThreadTitle(thread, titles);
+    const titled = withRoderThreadTitle(thread, titles, state.sessionTitles[thread.id]);
     if (titled !== thread) threadsChanged = true;
     return titled;
   });
   let threadDetails = state.threadDetails;
   for (const [id, thread] of Object.entries(state.threadDetails)) {
     if (!recheck && previous.threadDetails[id] === thread) continue;
-    const titled = withRoderThreadTitle(thread, titles);
+    const titled = withRoderThreadTitle(thread, titles, state.sessionTitles[id]);
     if (titled === thread) continue;
     if (threadDetails === state.threadDetails) threadDetails = { ...state.threadDetails };
     threadDetails[id] = titled;
@@ -2133,6 +2171,8 @@ type PersistedRoderState = Pick<
   | "backStack"
   | "forwardStack"
   | "hiddenModelIds"
+  | "utilityModel"
+  | "sessionTitles"
   | "workspaces"
   | "selectedWorkspaceId"
   | "selectedRootId"
