@@ -233,6 +233,7 @@ describe("AgentBackendsManager", () => {
       if (method === "thread/history/read") return history;
       if (method === "thread/terminal/input") return { ok: true };
       if (method === "turn/start") return { turnId: "turn" };
+      if (method === "turn/steer") return { turnId: "turn" };
       if (method === "thread/resolve_user_input") {
         if (!params?.answers?.["1"]) throw new Error("Answer every question");
         return {};
@@ -248,8 +249,20 @@ describe("AgentBackendsManager", () => {
     expect(
       manager.externalBackendForRequest("thread/start", { modelProvider: "claude-code", agentBackend: "roder" }),
     ).toBeNull();
-    await manager.handleRequest("claude-code", "thread/start", { workspaceId: "local", cwd: "/project" });
+    await manager.handleRequest("claude-code", "thread/start", {
+      workspaceId: "local",
+      cwd: "/project",
+      model: "fable",
+      reasoning: "xhigh",
+    });
+    expect(client.request).toHaveBeenCalledWith("thread/start", {
+      workspaceId: "local",
+      cwd: "/project",
+      model: "fable",
+      reasoning: "xhigh",
+    });
     expect(manager.backendForThread(thread.id)).toBe("claude-code");
+    expect(manager.externalBackendForRequest("model/select", { threadId: thread.id })).toBe("claude-code");
     client.emit("notification", { method: "thread/approvalRequested", params: { approvalId: "trust" } });
     expect(manager.backendForApproval("trust")).toBe("claude-code");
     client.emit("notification", { method: "thread/userInputRequested", params: { requestId: "question" } });
@@ -271,15 +284,25 @@ describe("AgentBackendsManager", () => {
     await manager.handleRequest("claude-code", "turn/start", {
       threadId: thread.id,
       prompt: "hi",
+      model: "fable",
+      reasoning: "xhigh",
       policyMode: "bypass",
     });
-    expect(client.request).toHaveBeenCalledWith("turn/start", { threadId: thread.id, prompt: "hi" });
+    expect(client.request).toHaveBeenCalledWith("turn/start", {
+      threadId: thread.id,
+      prompt: "hi",
+      model: "fable",
+      reasoning: "xhigh",
+    });
+    const steer = { threadId: thread.id, expectedTurnId: "turn", prompt: "Correction" };
+    await expect(manager.handleRequest("claude-code", "turn/steer", steer)).resolves.toEqual({ turnId: "turn" });
+    expect(client.request).toHaveBeenCalledWith("turn/steer", steer);
     const menu = { threadId: thread.id, input: { kind: "command", command: "workflows" } };
     await expect(manager.handleRequest("claude-code", "thread/terminal/input", menu)).resolves.toEqual({ ok: true });
     expect(client.request).toHaveBeenCalledWith("thread/terminal/input", menu);
   });
 
-  it("asks for Claude sign-in before starting a sidecar with a static model catalog", async () => {
+  it("asks for Claude sign-in before starting the sidecar or listing its models", async () => {
     const createClient = vi.fn<() => FakeBackendClient>(() => new FakeBackendClient());
     const manager = new AgentBackendsManager({
       createClient,

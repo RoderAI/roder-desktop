@@ -784,12 +784,9 @@ export class AgentBackendsManager {
       if (params.agentBackend === "roder") {
         return null;
       }
-      if (
-        this.backendForThread(threadIdFromParams(params)) === "pi" &&
-        (isPiThreadMethod(method) || method === "model/select")
-      ) {
-        return "pi";
-      }
+      const owner = this.backendForThread(threadIdFromParams(params));
+      if (owner === "pi" && isPiThreadMethod(method)) return "pi";
+      if (method === "model/select" && (owner === "pi" || owner === "claude-code")) return owner;
       if (method === "providers/select" && normalizeId(params.provider) === "antigravity") {
         return "antigravity";
       }
@@ -953,7 +950,9 @@ export class AgentBackendsManager {
         ...(typeof input.cwd === "string" && input.cwd ? { cwd: input.cwd } : {}),
         ...(typeof input.workspaceId === "string" && input.workspaceId ? { workspaceId: input.workspaceId } : {}),
         ...(typeof input.rootId === "string" && input.rootId ? { rootId: input.rootId } : {}),
-        ...(backend === "pi" && typeof input.reasoning === "string" ? { reasoning: input.reasoning } : {}),
+        ...((backend === "pi" || backend === "claude-code") && typeof input.reasoning === "string"
+          ? { reasoning: input.reasoning }
+          : {}),
         ...(backend === "pi" && input.ephemeral === true ? { ephemeral: true } : {}),
       };
       const result = (await client.request("thread/start", startParams)) as {
@@ -1024,13 +1023,9 @@ export class AgentBackendsManager {
         threadId,
         ...(typeof input.prompt === "string" ? { prompt: input.prompt } : {}),
         ...(Array.isArray(input.input) ? { input: input.input } : {}),
-        ...(backend === "claude-code"
-          ? {}
-          : {
-              ...(typeof input.model === "string" && input.model ? { model: input.model } : {}),
-              ...(typeof input.reasoning === "string" && input.reasoning ? { reasoning: input.reasoning } : {}),
-              policyMode: DESKTOP_POLICY_MODE,
-            }),
+        ...(typeof input.model === "string" && input.model ? { model: input.model } : {}),
+        ...(typeof input.reasoning === "string" && input.reasoning ? { reasoning: input.reasoning } : {}),
+        ...(backend === "claude-code" ? {} : { policyMode: DESKTOP_POLICY_MODE }),
       };
       if (threadId) {
         const existing = this.#threads.get(threadId);
