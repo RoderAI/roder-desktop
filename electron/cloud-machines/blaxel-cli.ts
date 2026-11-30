@@ -142,7 +142,7 @@ function runBlToken(binaryPath: string, workspace?: string): Promise<string | nu
   return new Promise((resolve) => {
     const args = ["token", "--skip-version-warning"];
     if (workspace) {
-      args.push("-w", workspace);
+      args.push("--", workspace);
     }
     execFile(binaryPath, args, { encoding: "utf8", timeout: 8_000 }, (error, stdout) => {
       if (error) {
@@ -188,7 +188,8 @@ export async function readBlaxelCliCredentials(
   const home = options.homeDir ?? homedir();
   const config = await readBlaxelConfigFile(home);
   const targetWorkspace = requestedWorkspace?.trim() || config?.activeWorkspace || config?.workspaces[0]?.name || "";
-  const entry = config?.workspaces.find((candidate) => candidate.name === targetWorkspace) ?? config?.workspaces[0];
+  const entry = config?.workspaces.find((candidate) => candidate.name === targetWorkspace);
+  if (config && requestedWorkspace?.trim() && !entry) return null;
 
   if (entry?.apiKey) {
     return { apiKey: entry.apiKey, workspace: entry.name || targetWorkspace };

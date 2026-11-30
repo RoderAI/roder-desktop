@@ -50,6 +50,7 @@ export type BlaxelProcessResult = {
 export type BlaxelClientOptions = {
   controlPlaneBase?: string;
   fetchImpl?: typeof fetch;
+  refreshCliAuth?: (rejected: BlaxelAuth) => Promise<BlaxelAuth | null>;
 };
 
 type CachedSandbox = {
@@ -77,11 +78,13 @@ export function encodeBlaxelPath(absPath: string): string {
 export class BlaxelClient {
   private readonly controlPlaneBase: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly refreshCliAuth: BlaxelClientOptions["refreshCliAuth"];
   private readonly sandboxCache = new Map<string, CachedSandbox>();
 
   constructor(options: BlaxelClientOptions = {}) {
     this.controlPlaneBase = (options.controlPlaneBase ?? DEFAULT_CONTROL_PLANE_BASE).replace(/\/+$/u, "");
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.refreshCliAuth = options.refreshCliAuth;
   }
 
   clearCache(): void {
@@ -117,10 +120,23 @@ export class BlaxelClient {
   }
 
   async listSandboxes(auth: BlaxelAuth): Promise<BlaxelSandboxSummary[]> {
-    const response = await this.fetchImpl(`${this.controlPlaneBase}/sandboxes`, {
-      method: "GET",
-      headers: controlPlaneHeaders(auth),
-    });
+    const request = (credentials: BlaxelAuth) =>
+      this.fetchImpl(`${this.controlPlaneBase}/sandboxes`, {
+        method: "GET",
+        headers: controlPlaneHeaders(credentials),
+      });
+    let response = await request(auth);
+    if (response.status === 401 && this.refreshCliAuth) {
+      const fresh = await this.refreshCliAuth(auth).catch(() => null);
+      if (fresh) {
+        void response.body?.cancel().catch(() => {});
+        response = await request(fresh);
+      }
+    }
+    if (response.status === 401) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error("Blaxel rejected the credentials. Reconnect Blaxel in Settings > Cloud Machines > Connections.");
+    }
     if (!response.ok) {
       throw new Error(await formatHttpError("Could not list Blaxel sandboxes", response));
     }

@@ -323,7 +323,7 @@ export const useCloudMachinesStore = create<CloudMachinesState>()(
         } catch (error) {
           set({
             loadingSandboxes: false,
-            error: error instanceof Error ? error.message : "Could not load Blaxel sandboxes.",
+            error: cleanErrorMessage(error, "Could not load Blaxel sandboxes."),
           });
         }
       },

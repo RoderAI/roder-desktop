@@ -1453,21 +1453,29 @@ export const useRoderStore = create<RoderStore>()(
             const utility = resolveUtilityModel(models, utilityModel, turnModel?.modelProvider);
             if (utility) {
               const titledThreadId = threadId;
-              void roderIpc.generateSessionTitle({
-                prompt: text.slice(0, 2_000),
-                provider: utility.modelProvider,
-                model: utility.id,
-              })
+              void roderIpc
+                .generateSessionTitle({
+                  prompt: text.slice(0, 2_000),
+                  provider: utility.modelProvider,
+                  model: utility.id,
+                })
                 .then((title) => {
                   if (!title) return;
-                  const generated = { title, openingPreviews: openingMessagePreviews(text, optimisticThreadPreview(text)) };
+                  const generated = {
+                    title,
+                    openingPreviews: openingMessagePreviews(text, optimisticThreadPreview(text)),
+                  };
                   set((state) =>
-                    state.sessionTitles[titledThreadId] ? state : {
-                      sessionTitles: { ...state.sessionTitles, [titledThreadId]: generated },
-                    },
+                    state.sessionTitles[titledThreadId]
+                      ? state
+                      : {
+                          sessionTitles: { ...state.sessionTitles, [titledThreadId]: generated },
+                        },
                   );
                 })
-                .catch(() => { /* The conversation continues with its prompt preview. */ });
+                .catch(() => {
+                  /* The conversation continues with its prompt preview. */
+                });
             }
           }
           const userImages = attachments.flatMap((attachment) =>

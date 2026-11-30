@@ -491,3 +491,57 @@ test("keeps the stopped status when stop interrupts startup", async () => {
 
   expect(client.status().state).toBe("stopped");
 });
+
+test("uses extended RPC deadlines for external backend clients", async () => {
+  const { RoderAppServerClient } = await import("../electron/roder/app-server-client");
+
+  const client = new RoderAppServerClient({ backend: "antigravity" });
+  await client.start();
+  vi.useFakeTimers();
+
+  mockState.silentMethods.add("thread/start");
+  const threadStart = client.request("thread/start", { workspaceId: "ws_1" });
+  const threadSettled = vi.fn<(outcome: unknown) => void>();
+  threadStart.then(threadSettled, threadSettled);
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(threadSettled).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(threadSettled).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(threadStart).rejects.toThrow("roder app-server thread/start timed out after 120000ms");
+
+  mockState.silentMethods.add("turn/start");
+  const turnStart = client.request("turn/start", { threadId: "thread-1", input: [] });
+  const turnSettled = vi.fn<(outcome: unknown) => void>();
+  turnStart.then(turnSettled, turnSettled);
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(turnSettled).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  await expect(turnStart).rejects.toThrow("roder app-server turn/start timed out after 120000ms");
+});
+
+test("uses 60s initialize deadline for external backend clients", async () => {
+  const { RoderAppServerClient } = await import("../electron/roder/app-server-client");
+
+  const client = new RoderAppServerClient({ backend: "antigravity" });
+  vi.useFakeTimers();
+  mockState.silentMethods.add("initialize");
+
+  const startSettled = vi.fn<(outcome: unknown) => void>();
+  const startOutcome = client.start().then(
+    () => "started",
+    (error: Error) => error.message,
+  );
+  startOutcome.then(startSettled);
+
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(startSettled).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(30_000);
+  await expect(startOutcome).resolves.toBe("roder app-server initialize timed out after 60000ms");
+});

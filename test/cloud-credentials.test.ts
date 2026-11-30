@@ -2,12 +2,13 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   detectBlaxelCli,
   parseBlaxelConfigYaml,
   readBlaxelCliCredentials,
 } from "../electron/cloud-machines/blaxel-cli";
+import { BlaxelClient } from "../electron/cloud-machines/blaxel-client";
 import { CloudCredentialsService, maskCredentialPreview } from "../electron/cloud-machines/credentials";
 
 const tempDirs: string[] = [];
@@ -89,6 +90,77 @@ test("credential storage fails closed when encryption is unavailable", async () 
   await expect(unavailable.saveProviderToken("sprites", "sp_123")).rejects.toThrow(/encryption/i);
 });
 
+test("listing Blaxel sandboxes retries a rejected imported credential and remembers the replacement", async () => {
+  const { options } = await setupCredentials();
+  const readCliCredential = vi.fn<(workspace?: string) => Promise<{ apiKey: string; workspace: string } | null>>(
+    async (workspace = "") => ({ apiKey: "fresh-cli-token", workspace }),
+  );
+  const credentials = new CloudCredentialsService({ ...options, readBlaxelCliCredentials: readCliCredential });
+  await credentials.saveBlaxel({ apiKey: "stale-cli-token", workspace: "dev", source: "blaxel-cli" });
+  const fetchImpl = vi.fn<typeof fetch>(async (_input, init) => {
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-Blaxel-Workspace")).toBe("dev");
+    return headers.get("Authorization") === "Bearer fresh-cli-token"
+      ? Response.json([{ metadata: { name: "sandbox" } }])
+      : new Response("Unauthorized", { status: 401 });
+  });
+  const client = new BlaxelClient({
+    fetchImpl,
+    refreshCliAuth: (auth) => credentials.refreshBlaxelCliAuth(auth, {}),
+  });
+
+  const auth = (await credentials.resolveBlaxelAuth(undefined, {}))!;
+  await expect(client.listSandboxes(auth)).resolves.toMatchObject([{ name: "sandbox", workspace: "dev" }]);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(readCliCredential.mock.calls.map(([workspace]) => workspace)).toEqual(["dev"]);
+  await expect(credentials.resolveBlaxelAuth(undefined, {})).resolves.toEqual({
+    apiKey: "fresh-cli-token",
+    workspace: "dev",
+  });
+});
+
+test("listing Blaxel sandboxes does not replace a manually configured key", async () => {
+  const { options } = await setupCredentials();
+  const readCliCredential = vi.fn<(workspace?: string) => Promise<{ apiKey: string; workspace: string } | null>>(
+    async () => null,
+  );
+  const credentials = new CloudCredentialsService({ ...options, readBlaxelCliCredentials: readCliCredential });
+  await credentials.saveBlaxel({ apiKey: "manual-key", workspace: "dev" });
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response("Unauthorized", { status: 401 }));
+  const client = new BlaxelClient({
+    fetchImpl,
+    refreshCliAuth: (auth) => credentials.refreshBlaxelCliAuth(auth, {}),
+  });
+
+  const auth = (await credentials.resolveBlaxelAuth(undefined, {}))!;
+  await expect(client.listSandboxes(auth)).rejects.toThrow(/reconnect Blaxel in Settings/i);
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(readCliCredential).not.toHaveBeenCalled();
+});
+
+test("a rejected replacement is not retried again and cannot replace another workspace's saved credential", async () => {
+  const { options } = await setupCredentials();
+  const readCliCredential = vi.fn<(workspace?: string) => Promise<{ apiKey: string; workspace: string } | null>>(
+    async (workspace = "") => ({ apiKey: "other-cli-token", workspace }),
+  );
+  const credentials = new CloudCredentialsService({ ...options, readBlaxelCliCredentials: readCliCredential });
+  await credentials.saveBlaxel({ apiKey: "default-cli-token", workspace: "default", source: "blaxel-cli" });
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response("Unauthorized", { status: 401 }));
+  const client = new BlaxelClient({
+    fetchImpl,
+    refreshCliAuth: (auth) => credentials.refreshBlaxelCliAuth(auth, {}),
+  });
+
+  const auth = (await credentials.resolveBlaxelAuth("other", {}))!;
+  await expect(client.listSandboxes(auth)).rejects.toThrow(/reconnect Blaxel in Settings/i);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(readCliCredential.mock.calls.map(([workspace]) => workspace)).toEqual(["other"]);
+  await expect(credentials.resolveBlaxelAuth(undefined, {})).resolves.toEqual({
+    apiKey: "default-cli-token",
+    workspace: "default",
+  });
+});
+
 test("parses Blaxel CLI config.yaml and detects authentication without leaking keys", async () => {
   const yaml = `
 context:
@@ -122,6 +194,11 @@ workspaces:
 
   const creds = await readBlaxelCliCredentials(undefined, { homeDir, env: { PATH: "" } });
   expect(creds).toEqual({ apiKey: "bl_cli_secret_value_12345", workspace: "vexscm" });
+  await expect(readBlaxelCliCredentials("staging", { homeDir, env: { PATH: "" } })).resolves.toEqual({
+    apiKey: "oauth_tok_xyz",
+    workspace: "staging",
+  });
+  await expect(readBlaxelCliCredentials("missing", { homeDir, env: { PATH: "" } })).resolves.toBeNull();
 });
 
 test("parses indent-0 YAML sequence format written by the real Blaxel CLI", () => {

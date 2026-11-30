@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { readBlaxelCliCredentials } from "./blaxel-cli";
 import { BOAT_OAUTH_CLIENT_ID, refreshBoatAccessToken } from "./boat-oauth";
 import { normalizeTailscaleTags, TAILSCALE_DEFAULT_TAG, validateTailscaleAuthKey } from "./tailscale";
 
@@ -96,6 +97,7 @@ export interface CloudCredentialsServiceOptions {
   encrypt: (value: string) => Buffer;
   decrypt: (value: Buffer) => string;
   encryptionAvailable: () => boolean;
+  readBlaxelCliCredentials?: typeof readBlaxelCliCredentials;
 }
 
 const providerTokenEnvMap: Record<string, string[]> = {
@@ -727,6 +729,29 @@ export class CloudCredentialsService {
         baseEnv.BLAXEL_WORKSPACE?.trim() ||
         "";
       return { apiKey, workspace };
+    });
+  }
+
+  refreshBlaxelCliAuth(rejected: BlaxelAuth, baseEnv: NodeJS.ProcessEnv = process.env): Promise<BlaxelAuth | null> {
+    return this.serialized(async () => {
+      const stored = await this.read();
+      const saved = stored.blaxel;
+      if (saved?.source !== "blaxel-cli" || !rejected.workspace) return null;
+      if (saved.workspace === rejected.workspace && saved.apiKey !== rejected.apiKey) {
+        return { apiKey: saved.apiKey, workspace: rejected.workspace };
+      }
+
+      const readCliCredentials = this.options.readBlaxelCliCredentials ?? readBlaxelCliCredentials;
+      const fresh = await readCliCredentials(rejected.workspace, { env: baseEnv });
+      if (!fresh || fresh.workspace !== rejected.workspace || fresh.apiKey === rejected.apiKey) return null;
+
+      // An explicit workspace lookup must not change the default connection.
+      if (saved.workspace === fresh.workspace) {
+        const next = { ...stored, blaxel: { ...saved, apiKey: fresh.apiKey } };
+        await this.write(next);
+        this.cachedStored = next;
+      }
+      return fresh;
     });
   }
 

@@ -286,13 +286,25 @@ export function useAppShellController(): AppShellController {
     },
     [setRouteSearch],
   );
-  const pickProjectFolder = useCallback((folder: string) => {
-    setProjectPickerOpen(false);
-    setProjectInitialFolders([folder]);
-    setProjectCreationError(null);
-    setCreatedProjectThread(null);
-    setProjectConfigOpen(true);
-  }, []);
+  // Picking a folder creates a plain project (workspace + thread), not a persistent project Roder.
+  const pickProjectFolder = useCallback(
+    async (folder: string) => {
+      setProjectPickerOpen(false);
+      if (projectCreating) return;
+      setProjectCreating(true);
+      try {
+        const created = await createProjectThread({ roots: [{ path: folder }], defaultRootPath: folder });
+        if (created) {
+          followBottom();
+          setComposerFocusSignal((value) => value + 1);
+          await navigate({ to: "/threads/$threadId", params: { threadId: created.threadId }, search: true });
+        }
+      } finally {
+        setProjectCreating(false);
+      }
+    },
+    [createProjectThread, followBottom, navigate, projectCreating],
+  );
   const newProject = useCallback(() => {
     if (projectCreating) return;
     followBottom();
@@ -304,7 +316,7 @@ export function useAppShellController(): AppShellController {
         setProjectPickerInitialPath(initialProjectPickerPath(activeCwd, window.roderDesktop.homeDir));
         setProjectPickerOpen(true);
       },
-      onPick: pickProjectFolder,
+      onPick: (folder) => void pickProjectFolder(folder),
     });
   }, [activeWorkspaceCwd, followBottom, pickProjectFolder, projectCreating, selectedWorkspaceCwd, status.cwd]);
   async function createConfiguredProject(params: ProjectRoderAgentConfig): Promise<void> {
@@ -668,7 +680,7 @@ export function useAppShellController(): AppShellController {
       onFileSearchSelect: selectFileSearchPath,
       onProjectConfigOpenChange: setProjectConfigOpen,
       onProjectPickerOpenChange: setProjectPickerOpen,
-      onPickProjectFolder: pickProjectFolder,
+      onPickProjectFolder: (folder) => void pickProjectFolder(folder),
       onNewProject: newProject,
       onNewThread: newThread,
       onNewThreadInFolder: newThreadInFolder,

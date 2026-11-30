@@ -1309,7 +1309,9 @@ function getCloudCredentialsService(): CloudCredentialsService {
 }
 
 function getBlaxelClient(): BlaxelClient {
-  return (blaxelClient ??= new BlaxelClient());
+  return (blaxelClient ??= new BlaxelClient({
+    refreshCliAuth: (auth) => getCloudCredentialsService().refreshBlaxelCliAuth(auth),
+  }));
 }
 
 function getBoatClient(): BoatClient {

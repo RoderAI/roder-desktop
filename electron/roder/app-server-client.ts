@@ -60,6 +60,21 @@ const requestTimeoutsMs = new Map<string, number>([
   ["settings/get", 60_000],
 ]);
 
+// External backends (such as Antigravity ACP) may extract or initialize external
+// runtimes on startup/session calls and require longer RPC deadlines.
+const externalBackendRequestTimeoutsMs = new Map<string, number>([
+  ["initialize", 60_000],
+  ["thread/start", 120_000],
+  ["turn/start", 120_000],
+  ["model/list", 120_000],
+  ["providers/list", 120_000],
+  ["model/select", 120_000],
+  ["thread/list", 120_000],
+  ["thread/read", 120_000],
+  ["skills/list", 60_000],
+  ["settings/get", 60_000],
+]);
+
 import type { ExternalAgentBackendId } from "./desktop-backend";
 
 export type RoderAppServerClientOptions = {
@@ -266,7 +281,7 @@ export class RoderAppServerClient extends EventEmitter {
   #sendRequest(child: ChildProcessWithoutNullStreams, method: string, params: unknown): Promise<unknown> {
     const id = this.#nextId++;
     const message = JSON.stringify({ id, method, params });
-    const timeoutMs = requestTimeoutsMs.get(method);
+    const timeoutMs = (this.backend ? externalBackendRequestTimeoutsMs : requestTimeoutsMs).get(method);
     return new Promise((resolve, reject) => {
       // The timer is cleared by whichever path settles the request, so a late reply
       // after a timeout finds no pending entry and is ignored.
