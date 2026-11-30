@@ -945,7 +945,7 @@ export function RoderAgentLinks({
             Loading Roders…
           </p>
         ) : null}
-        {!loading && !error && !filtered.length ? (
+        {!loading && !error && !filtered.length && (roderAgents.length > 0 || !activeManagement) ? (
           <div className="px-2.5 text-sm text-sidebar-muted">
             {roderAgents.length ? "No matching Roders" : <p>No Roders yet. Use + to add one.</p>}
           </div>

@@ -13,7 +13,14 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { formatIpcError } from "@/lib/ipc-error";
 import {
+  approvalToChromeMode,
+  extractComputerUsePolicy,
+  hydrateOrFlushComputerUsePolicy,
+  isChromeDisconnectedError,
+  syncComputerUseMode,
+  syncComputerUsePolicy,
   useComputerUseStore,
   type ComputerUseDomainList,
   type ComputerUsePermission,
@@ -74,8 +81,12 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   const [chrome, setChrome] = useState<ChromeStatus>(defaultChromeStatus);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [syncingPolicy, setSyncingPolicy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wasConnectedRef = useRef(false);
+  const lastFailedActionRef = useRef<(() => Promise<void>) | null>(null);
 
   const chromeEnabled = useComputerUseStore((state) => state.chromeEnabled);
   const setChromeEnabled = useComputerUseStore((state) => state.setChromeEnabled);
@@ -83,7 +94,8 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   async function refreshChrome(syncUnpaired = false): Promise<void> {
     try {
       const parsed = parseChromeStatus(await window.roderDesktop.request("chrome/status"));
-      if (syncUnpaired && shouldDisableUnpairedChrome(parsed, useComputerUseStore.getState().chromeEnabled)) {
+      const store = useComputerUseStore.getState();
+      if (syncUnpaired && shouldDisableUnpairedChrome(parsed, store.chromeEnabled)) {
         // Align the engine session with the unchecked toggle until the user
         // pairs the extension or turns it on.
         await window.roderDesktop.request("chrome/disable").catch(() => undefined);
@@ -91,9 +103,20 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
         return;
       }
       setChrome(parsed);
+      const effectiveEnabled = resolveChromeToggleEnabled({
+        connected: parsed.connected,
+        engineEnabled: parsed.enabled,
+        userEnabled: store.chromeEnabled,
+      });
+      if (parsed.connected || effectiveEnabled) {
+        const expectedMode = approvalToChromeMode(store.permissions.approval);
+        if (parsed.mode !== expectedMode) {
+          await syncComputerUseMode(store.permissions.approval).catch(() => undefined);
+        }
+      }
     } catch (err) {
       // chrome/status may be unavailable in some builds; fall back to bridge.
-      setChrome((prev) => ({ ...prev, lastError: (err as Error).message }));
+      setChrome((prev) => ({ ...prev, lastError: formatIpcError(err) }));
     }
   }
 
@@ -102,7 +125,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
     void window.roderDesktop
       .chromeBridgeStatus()
       .then((status) => mounted && setBridge(status))
-      .catch((err) => mounted && setError((err as Error).message))
+      .catch((err) => mounted && setError(formatIpcError(err)))
       .finally(() => mounted && setLoading(false));
     void refreshChrome(true);
     const off = window.roderDesktop.onChromeBridgeStatus((status) => {
@@ -126,14 +149,101 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
   });
   const bridgeRunning = bridge?.state === "running";
 
+  async function runConnectedPolicyHydrateOrFlush(): Promise<void> {
+    setSyncingPolicy(true);
+    setSyncError(null);
+    lastFailedActionRef.current = runConnectedPolicyHydrateOrFlush;
+    try {
+      await hydrateOrFlushComputerUsePolicy();
+      lastFailedActionRef.current = null;
+    } catch (err) {
+      if (!isChromeDisconnectedError(err)) {
+        setSyncError(formatIpcError(err));
+      }
+    } finally {
+      setSyncingPolicy(false);
+    }
+  }
+
+  // Hydrate remote permissions or automatically flush stored local rules when transitioning to connected.
+  useEffect(() => {
+    const previouslyConnected = wasConnectedRef.current;
+    wasConnectedRef.current = connected;
+    if (connected && !previouslyConnected) {
+      void runConnectedPolicyHydrateOrFlush();
+    } else if (!connected) {
+      setSyncError(null);
+      lastFailedActionRef.current = null;
+    }
+  }, [connected]);
+
+  async function syncPolicyChange(extraOrigins: string[] = []): Promise<void> {
+    const policy = extractComputerUsePolicy(useComputerUseStore.getState());
+    if (!connected) {
+      // `chrome/setMode` works host-side even while disconnected; permission updates wait until Chrome connects.
+      await syncComputerUseMode(policy.permissions.approval).catch(() => undefined);
+      setSyncError(null);
+      return;
+    }
+    setSyncingPolicy(true);
+    setSyncError(null);
+    const retry = () => syncPolicyChange(extraOrigins);
+    lastFailedActionRef.current = retry;
+    try {
+      await syncComputerUsePolicy(policy, { extraOrigins });
+      useComputerUseStore.getState().markSynced();
+      lastFailedActionRef.current = null;
+    } catch (err) {
+      setSyncError(formatIpcError(err));
+    } finally {
+      setSyncingPolicy(false);
+    }
+  }
+
+  function handlePermissionChange(key: ComputerUsePermissionKey, value: ComputerUsePermission): void {
+    useComputerUseStore.getState().setPermission(key, value);
+    if (key === "approval" && !connected) {
+      void syncComputerUseMode(value).catch(() => undefined);
+      setSyncError(null);
+      return;
+    }
+    if (connected) {
+      void syncPolicyChange();
+    }
+  }
+
+  function handleAddDomain(list: ComputerUseDomainList, domain: string): void {
+    useComputerUseStore.getState().addDomain(list, domain);
+    if (connected) {
+      void syncPolicyChange();
+    }
+  }
+
+  function handleRemoveDomain(list: ComputerUseDomainList, domain: string): void {
+    useComputerUseStore.getState().removeDomain(list, domain);
+    if (connected) {
+      void syncPolicyChange([domain]);
+    }
+  }
+
+  function handleRetrySync(): void {
+    const action = lastFailedActionRef.current ?? runConnectedPolicyHydrateOrFlush;
+    void action();
+  }
+
   async function setEnabled(next: boolean): Promise<void> {
     setBusy(true);
     setError(null);
     setChromeEnabled(next);
     try {
-      await window.roderDesktop.request(next ? "chrome/enable" : "chrome/disable");
+      if (next) {
+        const mode = approvalToChromeMode(useComputerUseStore.getState().permissions.approval);
+        await window.roderDesktop.request("chrome/enable", { mode });
+      } else {
+        await window.roderDesktop.request("chrome/disable");
+      }
     } catch (err) {
-      setError((err as Error).message);
+      setError(formatIpcError(err));
     } finally {
       await refreshChrome();
       setBusy(false);
@@ -147,7 +257,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
       setBridge(await window.roderDesktop.chromeBridgeRestart());
       await window.roderDesktop.chromeBridgeOpenExtensionOptions();
     } catch (err) {
-      setError((err as Error).message);
+      setError(formatIpcError(err));
     } finally {
       await refreshChrome();
       setBusy(false);
@@ -163,7 +273,7 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
       setBridge(await window.roderDesktop.chromeBridgeStop());
       await window.roderDesktop.request("chrome/disable").catch(() => undefined);
     } catch (err) {
-      setError((err as Error).message);
+      setError(formatIpcError(err));
     } finally {
       await refreshChrome();
       setBusy(false);
@@ -176,10 +286,16 @@ export function SettingsComputerUsePanel(): React.JSX.Element {
         <ChromeDetailScreen
           connected={connected}
           busy={busy}
-          error={error ?? chrome.lastError ?? null}
+          syncingPolicy={syncingPolicy}
+          error={error ?? (connected ? (chrome.lastError ?? null) : null)}
+          syncError={connected ? syncError : null}
           onBack={() => setView("overview")}
           onReinstall={() => void reinstall()}
           onRemove={() => setConfirmRemoveOpen(true)}
+          onPermissionChange={handlePermissionChange}
+          onAddDomain={handleAddDomain}
+          onRemoveDomain={handleRemoveDomain}
+          onRetrySync={handleRetrySync}
         />
         <Dialog open={confirmRemoveOpen} onOpenChange={setConfirmRemoveOpen}>
           <DialogContent>
@@ -330,20 +446,32 @@ export function ComputerUseOverviewScreen({
   );
 }
 
-function ChromeDetailScreen({
+export function ChromeDetailScreen({
   connected,
   busy,
+  syncingPolicy = false,
   error,
+  syncError = null,
   onBack,
   onReinstall,
   onRemove,
+  onPermissionChange,
+  onAddDomain,
+  onRemoveDomain,
+  onRetrySync,
 }: {
   connected: boolean;
   busy: boolean;
+  syncingPolicy?: boolean;
   error: string | null;
+  syncError?: string | null;
   onBack: () => void;
   onReinstall: () => void;
   onRemove: () => void;
+  onPermissionChange: (key: ComputerUsePermissionKey, value: ComputerUsePermission) => void;
+  onAddDomain: (list: ComputerUseDomainList, domain: string) => void;
+  onRemoveDomain: (list: ComputerUseDomainList, domain: string) => void;
+  onRetrySync?: () => void;
 }): React.JSX.Element {
   return (
     <div className="space-y-6">
@@ -369,11 +497,14 @@ function ChromeDetailScreen({
             <h1 className="text-lg font-medium">Google Chrome</h1>
             <div className="mt-1 flex items-center gap-1.5 text-base">
               <span
-                className={cn("text-base leading-none", connected ? "text-emerald-500" : "text-muted-foreground/60")}
-              >
-                ●
+                className={cn(
+                  "inline-block size-2 rounded-full",
+                  connected ? "bg-emerald-500" : "bg-muted-foreground/50",
+                )}
+              />
+              <span className="text-muted-foreground">
+                {connected ? (syncingPolicy ? "Connected · syncing rules…" : "Connected") : "Not connected"}
               </span>
-              <span className="text-muted-foreground">{connected ? "Connected" : "Not connected"}</span>
             </div>
           </div>
         </div>
@@ -388,49 +519,85 @@ function ChromeDetailScreen({
         </div>
       </header>
 
+      {!connected && (
+        <div
+          role="status"
+          className="rounded-xl bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground ring-1 ring-border/70"
+        >
+          Saved locally · syncs when Chrome connects
+        </div>
+      )}
+
+      {connected && syncError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-base text-destructive"
+        >
+          <span className="min-w-0 flex-1">{syncError}</span>
+          {onRetrySync && (
+            <Button variant="outline" size="sm" disabled={syncingPolicy} onClick={onRetrySync}>
+              <RefreshCw className={cn("size-3.5", syncingPolicy && "animate-spin")} />
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-base text-destructive">
           {error}
         </div>
       )}
 
-      <PermissionsCard />
+      <PermissionsCard onPermissionChange={onPermissionChange} />
 
       <DomainListCard
         title="Blocked domains"
         description="Roder will never open these sites in your browser."
         emptyState="No blocked domains"
         list="blockedDomains"
+        onAddDomain={onAddDomain}
+        onRemoveDomain={onRemoveDomain}
       />
       <DomainListCard
         title="Allowed domains"
         description="Domains that open without asking."
         emptyState="No allowed domains"
         list="allowedDomains"
+        onAddDomain={onAddDomain}
+        onRemoveDomain={onRemoveDomain}
       />
       <DomainListCard
         title="Blocked download domains"
         description="Roder will never download files from these sites."
         emptyState="No blocked download domains"
         list="blockedDownloadDomains"
+        onAddDomain={onAddDomain}
+        onRemoveDomain={onRemoveDomain}
       />
       <DomainListCard
         title="Allowed download domains"
         description="Downloads from these domains are allowed without asking."
         emptyState="No allowed download domains"
         list="allowedDownloadDomains"
+        onAddDomain={onAddDomain}
+        onRemoveDomain={onRemoveDomain}
       />
       <DomainListCard
         title="Blocked upload domains"
         description="Roder will never upload files to these sites."
         emptyState="No blocked upload domains"
         list="blockedUploadDomains"
+        onAddDomain={onAddDomain}
+        onRemoveDomain={onRemoveDomain}
       />
       <DomainListCard
         title="Allowed upload domains"
         description="Uploads to these domains are allowed without asking."
         emptyState="No allowed upload domains"
         list="allowedUploadDomains"
+        onAddDomain={onAddDomain}
+        onRemoveDomain={onRemoveDomain}
       />
     </div>
   );
@@ -449,9 +616,12 @@ const permissionItems: Record<ComputerUsePermission, string> = {
   never: "Never",
 };
 
-function PermissionsCard(): React.JSX.Element {
+function PermissionsCard({
+  onPermissionChange,
+}: {
+  onPermissionChange: (key: ComputerUsePermissionKey, value: ComputerUsePermission) => void;
+}): React.JSX.Element {
   const permissions = useComputerUseStore((state) => state.permissions);
-  const setPermission = useComputerUseStore((state) => state.setPermission);
 
   return (
     <section className="rounded-xl bg-card shadow-sm ring-1 ring-border/70">
@@ -468,7 +638,7 @@ function PermissionsCard(): React.JSX.Element {
             <Select
               items={permissionItems}
               value={permissions[row.key]}
-              onValueChange={(value) => setPermission(row.key, (value ?? "ask") as ComputerUsePermission)}
+              onValueChange={(value) => onPermissionChange(row.key, (value ?? "ask") as ComputerUsePermission)}
             >
               <SelectTrigger className="w-[160px] border border-border bg-card">
                 <SelectValue />
@@ -495,15 +665,17 @@ function DomainListCard({
   description,
   emptyState,
   list,
+  onAddDomain,
+  onRemoveDomain,
 }: {
   title: string;
   description: string;
   emptyState: string;
   list: ComputerUseDomainList;
+  onAddDomain: (list: ComputerUseDomainList, domain: string) => void;
+  onRemoveDomain: (list: ComputerUseDomainList, domain: string) => void;
 }): React.JSX.Element {
   const domains = useComputerUseStore((state) => state[list]);
-  const addDomain = useComputerUseStore((state) => state.addDomain);
-  const removeDomain = useComputerUseStore((state) => state.removeDomain);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -519,7 +691,7 @@ function DomainListCard({
   function commit(): void {
     const value = draft.trim();
     if (value) {
-      addDomain(list, value);
+      onAddDomain(list, value);
     }
     setDraft("");
     setAdding(false);
@@ -592,7 +764,7 @@ function DomainListCard({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`Remove ${domain}`}
-                onClick={() => removeDomain(list, domain)}
+                onClick={() => onRemoveDomain(list, domain)}
               >
                 <Trash2 className="size-3.5" />
               </Button>

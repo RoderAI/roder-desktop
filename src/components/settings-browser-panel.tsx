@@ -1,6 +1,8 @@
-import { Check, Monitor, Copy, ExternalLink, Plug, Power, RefreshCw, ShieldCheck } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Check, Copy, ExternalLink, Monitor, Plug, Power, RefreshCw, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { formatIpcError } from "@/lib/ipc-error";
 import type { ChromeBridgeStatus } from "@/types/roder";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +27,7 @@ export function SettingsBrowserPanel(): React.JSX.Element {
     void window.roderDesktop
       .chromeBridgeStatus()
       .then((nextStatus) => mounted && setStatus(nextStatus))
-      .catch((err) => mounted && setError((err as Error).message));
+      .catch((err) => mounted && setError(formatIpcError(err)));
     const off = window.roderDesktop.onChromeBridgeStatus((nextStatus) => setStatus(nextStatus));
     return () => {
       mounted = false;
@@ -34,10 +36,7 @@ export function SettingsBrowserPanel(): React.JSX.Element {
   }, []);
 
   const running = status.state === "running";
-  const primaryLabel = useMemo(() => {
-    if (status.state === "starting") return "Starting";
-    return running ? "Turn off bridge" : "Turn on bridge";
-  }, [running, status.state]);
+  const primaryLabel = status.state === "starting" ? "Starting" : running ? "Turn off bridge" : "Turn on bridge";
 
   async function run(action: () => Promise<ChromeBridgeStatus>): Promise<void> {
     setBusy(true);
@@ -45,7 +44,7 @@ export function SettingsBrowserPanel(): React.JSX.Element {
     try {
       setStatus(await action());
     } catch (err) {
-      setError((err as Error).message);
+      setError(formatIpcError(err));
     } finally {
       setBusy(false);
     }
@@ -67,9 +66,8 @@ export function SettingsBrowserPanel(): React.JSX.Element {
             <h1 className="text-base font-medium">Browser bridge</h1>
           </div>
           <p className="mt-1 max-w-[660px] text-base text-muted-foreground">
-            Let the Roder Chrome extension connect to this desktop app, show browser activity, and collaborate with the
-            active agent. This mirrors the Claude Desktop connector pattern: enable a local bridge here, then connect
-            the browser extension to the local endpoint.
+            Connect the Roder Chrome extension to this desktop app to share tabs, observe browser activity, and let the
+            active agent assist in Chrome.
           </p>
         </div>
         <BridgeStatePill state={status.state} />
@@ -117,7 +115,7 @@ export function SettingsBrowserPanel(): React.JSX.Element {
 
         <SettingsRow
           label="Pairing link"
-          description="For future deep-link pairing support; currently useful for debugging."
+          description="Copy this link to pair the Roder Chrome extension directly with this desktop app."
         >
           <CopyField
             value={status.pairingUrl}
@@ -135,16 +133,14 @@ export function SettingsBrowserPanel(): React.JSX.Element {
             How to connect Chrome
           </div>
           <ol className="mt-3 list-decimal space-y-2 pl-5 text-base text-muted-foreground">
-            <li>
-              Build and load the extension from <span className="font-mono text-foreground">../roder-chrome/dist</span>.
-            </li>
+            <li>Install and enable the Roder Chrome extension in Google Chrome.</li>
             <li>Turn on the bridge above.</li>
             <li>Open the extension options page and paste the URL and token from this screen.</li>
             <li>Click Connect in the extension. The side panel becomes the live chat and outputs view.</li>
           </ol>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -161,6 +157,12 @@ export function SettingsBrowserPanel(): React.JSX.Element {
           >
             <ExternalLink className="size-3.5" />
             Open Chrome extension settings
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/settings/$section" params={{ section: "computer-use" }} search={true}>
+              Manage Chrome permissions &amp; domain rules
+              <ArrowRight className="size-3.5" />
+            </Link>
           </Button>
         </div>
 
