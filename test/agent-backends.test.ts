@@ -162,11 +162,19 @@ describe("AgentBackendsManager", () => {
     const client = new FakeBackendClient();
     const storagePath = join(makeTempDir(), "backends.json");
     const thread = { id: "pi-private", model: "local/fixture", modelProvider: "pi" };
+    let resumed = false;
     client.request.mockImplementation(async (method: string) => {
       if (method === "model/list") return { models: [{ id: "local/fixture", modelProvider: "pi" }] };
       if (method === "thread/start") return { thread };
       if (method === "thread/history/read") return { thread, before: "previous", hasMore: true };
-      if (method === "thread/session_entries") return { threadId: thread.id, entries: [], leafId: null };
+      if (method === "thread/resume") {
+        resumed = true;
+        return { history: { thread } };
+      }
+      if (method === "thread/session_entries") {
+        if (!resumed) throw new Error(`unknown backend thread ${thread.id}`);
+        return { threadId: thread.id, entries: [], leafId: null };
+      }
       if (method === "turn/start" || method === "turn/abort_retry") return { turnId: "turn" };
       if (method === "thread/unload") return { unloaded: true };
       throw new Error(`Unexpected Pi request ${method}`);
@@ -188,9 +196,17 @@ describe("AgentBackendsManager", () => {
       thread: { ...thread, agentBackend: "pi" },
     });
     expect(client.request).toHaveBeenCalledWith("thread/history/read", history);
+    await manager.handleRequest("pi", "thread/session_entries", { threadId: thread.id });
+    expect(client.request.mock.calls.slice(-2)).toEqual([
+      ["thread/resume", { threadId: thread.id, limit: 1 }],
+      ["thread/session_entries", { threadId: thread.id }],
+    ]);
     const tree = { threadId: thread.id, cursor: "root" };
     await manager.handleRequest("pi", "thread/session_entries", tree);
-    expect(client.request).toHaveBeenCalledWith("thread/session_entries", tree);
+    expect(client.request.mock.calls.slice(-2)).toEqual([
+      ["thread/session_entries", { threadId: thread.id }],
+      ["thread/session_entries", tree],
+    ]);
     const turn = { threadId: thread.id, prompt: "Private prompt" };
     await manager.handleRequest("pi", "turn/start", turn);
     expect(client.request).toHaveBeenCalledWith("turn/start", { ...turn, policyMode: "bypass" });

@@ -1,5 +1,5 @@
-import { GitBranch } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CornerDownRight, GitBranch } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,17 +9,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { piSessionRows, type PiSessionPage } from "@/lib/pi-session-tree";
 import { roderIpc } from "@/lib/roder-ipc";
-
-type Entry = {
-  id: string;
-  parentId: string | null;
-  kind: string;
-  role?: string;
-  labelUpdate?: { targetId: string; label: string | null };
-};
-
-type Page = { entries: Entry[]; leafId: string | null; nextCursor: string | null };
 
 export function PiSessionControls({
   threadId,
@@ -31,11 +22,12 @@ export function PiSessionControls({
   busy: boolean;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const [page, setPage] = useState<Page | null>(null);
+  const [page, setPage] = useState<PiSessionPage | null>(null);
   const [retryTurn, setRetryTurn] = useState<string | null>(null);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
 
   useEffect(
     () =>
@@ -71,18 +63,20 @@ export function PiSessionControls({
   );
 
   async function load(cursor?: string): Promise<void> {
+    const id = ++requestId.current;
     setLoading(true);
     setTreeError(null);
     try {
-      const next = (await window.roderDesktop.request("thread/session_entries", { threadId, cursor })) as Page;
+      const next = (await window.roderDesktop.request("thread/session_entries", { threadId, cursor })) as PiSessionPage;
+      if (id !== requestId.current) return;
       setPage((previous) => ({
         ...next,
         entries: cursor && previous ? [...previous.entries, ...next.entries] : next.entries,
       }));
     } catch (error) {
-      setTreeError(error instanceof Error ? error.message : String(error));
+      if (id === requestId.current) setTreeError(error instanceof Error ? error.message : String(error));
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }
 
@@ -97,11 +91,7 @@ export function PiSessionControls({
     }
   }
 
-  const labels = new Map(
-    page?.entries.flatMap((entry) =>
-      entry.labelUpdate ? [[entry.labelUpdate.targetId, entry.labelUpdate.label] as const] : [],
-    ),
-  );
+  const rows = page ? piSessionRows(page) : [];
   return (
     <>
       {busy && retryTurn && turnId === retryTurn && (
@@ -116,6 +106,8 @@ export function PiSessionControls({
           if (visible) {
             setPage(null);
             void load();
+          } else {
+            requestId.current++;
           }
         }}
       >
@@ -134,7 +126,7 @@ export function PiSessionControls({
           <DialogHeader>
             <DialogTitle>Pi session tree</DialogTitle>
             <DialogDescription>
-              Native entries in saved order, including branches outside the current transcript.
+              Pi's saved conversation branches. The current path is highlighted when its leaf is loaded.
             </DialogDescription>
           </DialogHeader>
           {treeError && (
@@ -143,22 +135,36 @@ export function PiSessionControls({
             </p>
           )}
           {page?.entries.length === 0 && <p className="text-sm text-muted-foreground">No entries yet.</p>}
-          {page && (
-            <ol className="divide-y divide-border">
-              {page.entries.map((entry) => (
-                <li key={entry.id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="min-w-0 break-words">
-                    {labels.get(entry.id) || entry.role || entry.kind.replaceAll("_", " ")}
-                    {page.leafId === entry.id && (
-                      <span className="ml-2 text-sm text-muted-foreground">Current leaf</span>
+          {rows.length > 0 && (
+            <ol className="max-h-80 min-w-0 overflow-auto rounded-lg border border-border">
+              {rows.map(({ entry, branchDepth, label, active }) => {
+                const leaf = page?.leafId === entry.id;
+                return (
+                  <li
+                    key={entry.id}
+                    aria-current={leaf ? "location" : undefined}
+                    className={`flex items-center gap-2 border-b border-border py-2 pr-2 last:border-b-0 ${
+                      active ? "bg-accent/60" : ""
+                    }`}
+                    style={{ paddingInlineStart: `${0.5 + Math.min(branchDepth, 8) * 0.75}rem` }}
+                  >
+                    {entry.parentId && (
+                      <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                     )}
-                  </span>
-                  <code className="shrink-0 text-sm text-muted-foreground">
-                    {entry.id}
-                    {entry.parentId ? ` (from ${entry.parentId})` : ""}
-                  </code>
-                </li>
-              ))}
+                    <span className="min-w-0 flex-1 break-words">
+                      {label || entry.role || entry.kind.replaceAll("_", " ")}
+                      {active && <span className="sr-only">, current path</span>}
+                    </span>
+                    {leaf && <span className="shrink-0 text-sm text-muted-foreground">Current leaf</span>}
+                    <code
+                      className="shrink-0 text-sm text-muted-foreground"
+                      title={entry.parentId ? `Parent: ${entry.parentId}` : "Root entry"}
+                    >
+                      {entry.id}
+                    </code>
+                  </li>
+                );
+              })}
             </ol>
           )}
           {loading && (

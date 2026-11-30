@@ -913,6 +913,16 @@ export class AgentBackendsManager {
 
     const client = await this.#requireConnectedClient(backend);
 
+    if (backend === "pi" && method === "thread/session_entries") {
+      const input = stripAgentBackendField(params);
+      const threadId = threadIdFromParams(input);
+      if (threadId && input.cursor === undefined) {
+        // Loading the saved transcript does not start Pi's live session.
+        await client.request("thread/resume", { threadId, limit: 1 });
+      }
+      return client.request(method, input);
+    }
+
     if (method === "model/select" || method === "providers/select") {
       const cleaned = stripAgentBackendField(params);
       return client.request(method, cleaned);
