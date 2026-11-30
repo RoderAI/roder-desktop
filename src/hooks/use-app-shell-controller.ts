@@ -373,7 +373,7 @@ export function useAppShellController(): AppShellController {
         setFileSearchOpen(true);
         return;
       }
-      if ((appCommand.command as string) === "openCommandPalette") {
+      if (appCommand.command === "openCommandPalette") {
         setCommandPaletteOpen((open) => !open);
       }
     });

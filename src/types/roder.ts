@@ -1466,7 +1466,14 @@ export type AntigravityStatus = {
 };
 
 export type AppCommand = {
-  command: "newProject" | "newThread" | "openSettings" | "openBrowser" | "openFileSearch" | "checkForUpdates";
+  command:
+    | "newProject"
+    | "newThread"
+    | "openSettings"
+    | "openBrowser"
+    | "openFileSearch"
+    | "openCommandPalette"
+    | "checkForUpdates";
 };
 
 export type { AppUpdateStatus } from "@/lib/app-update";

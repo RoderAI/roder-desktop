@@ -129,6 +129,7 @@ import {
 } from "./project-picker";
 import {
   createApplicationMenuTemplate,
+  installOpenCommandPaletteShortcut,
   installOpenFileSearchShortcut,
   installNewProjectShortcut,
   installNewThreadShortcut,
@@ -329,6 +330,7 @@ function createWindow(): void {
   installNewThreadShortcut(mainWindow.webContents, () => sendAppCommand("newThread"));
   installOpenSettingsShortcut(mainWindow.webContents, () => sendAppCommand("openSettings"));
   installOpenFileSearchShortcut(mainWindow.webContents, () => sendAppCommand("openFileSearch"));
+  installOpenCommandPaletteShortcut(mainWindow.webContents, () => sendAppCommand("openCommandPalette"));
 
   mainWindow.on("closed", () => {
     browser.destroy();
