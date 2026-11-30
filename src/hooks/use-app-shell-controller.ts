@@ -47,10 +47,15 @@ import {
   type WorkspacePanelState,
 } from "@/lib/route-search";
 import { chooseProjectFolder, initialProjectPickerPath } from "@/lib/project-picker";
+import { selectThreadSwarmSnapshot } from "@/lib/swarm-selectors";
 import { buildFolderOptions, buildThreadOptions, latestThreadInFolder } from "@/lib/workspace-thread-options";
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
 import { useCommandsStore } from "@/stores/commands-store";
-import type { DesktopAttachment } from "@/types/roder";
+import type { DesktopAttachment, SubagentTraceView } from "@/types/roder";
+import type { SwarmProgressState, SwarmSnapshot } from "@/types/swarm";
+
+const emptySubagentTraces: SubagentTraceView[] = [];
+const emptySwarmProgress: SwarmProgressState[] = [];
 
 type AppShellController = {
   appShellContext: AppShellContextValue;
@@ -152,7 +157,8 @@ export function useAppShellController(): AppShellController {
   const activeWorkspaceRef = activeWorkspaceContext.ref;
   const activeWorkspaceRoots = activeWorkspaceContext.roots;
   const activeRemoteWorkspace = activeWorkspaceContext.remote;
-  const threadDetails = useRoderStore((state) => state.threadDetails[routeActiveThreadId]);
+  const threadDetailsById = useRoderStore((state) => state.threadDetails);
+  const threadDetails = threadDetailsById[routeActiveThreadId];
   const loadedTurnsKey = loadedTurnIdsKey(threadDetails?.turns);
   const loadedTurnIds = JSON.parse(loadedTurnsKey) as string[];
   const hunkSummary = useThreadHunkSummary(
@@ -181,6 +187,28 @@ export function useAppShellController(): AppShellController {
   const latestReviewChanges = latestReviewTurnId
     ? { turnId: latestReviewTurnId, summary: reviewSummaries[latestReviewTurnId] }
     : undefined;
+  const nativeSubagentTraces = useRoderStore(
+    (state) => state.subagentTracesByThread[routeActiveThreadId] ?? emptySubagentTraces,
+  );
+  const swarmTeamsById = useRoderStore((state) => state.swarmTeamsById);
+  const swarmTeamIdsByThread = useRoderStore((state) => state.swarmTeamIdsByThread);
+  const swarmMailboxByTeamId = useRoderStore((state) => state.swarmMailboxByTeamId);
+  const swarmProgress = useRoderStore(
+    (state) => state.swarmProgressByThread[routeActiveThreadId] ?? emptySwarmProgress,
+  );
+  const swarmSnapshot = routeActiveThreadId
+    ? selectThreadSwarmSnapshot({
+        threadId: routeActiveThreadId,
+        thread: reviewThread,
+        childThreadsById: threadDetailsById,
+        nativeTraces: nativeSubagentTraces,
+        swarmTeamsById,
+        swarmTeamIdsByThread,
+        swarmMailboxByTeamId,
+        swarmProgress,
+      })
+    : null;
+  const subagentsSummary = swarmSnapshot ? summarizeSwarmForTopBar(swarmSnapshot) : undefined;
   const folderOptions = useMemo(() => buildFolderOptions(threads, activeWorkspaceCwd), [activeWorkspaceCwd, threads]);
   const threadOptions = useMemo(() => buildThreadOptions(threads, activeWorkspaceCwd), [activeWorkspaceCwd, threads]);
   const followBottom = useCallback(() => setFollowSignal((value) => value + 1), []);
@@ -258,13 +286,25 @@ export function useAppShellController(): AppShellController {
     },
     [setRouteSearch],
   );
-  const pickProjectFolder = useCallback((folder: string) => {
-    setProjectPickerOpen(false);
-    setProjectInitialFolders([folder]);
-    setProjectCreationError(null);
-    setCreatedProjectThread(null);
-    setProjectConfigOpen(true);
-  }, []);
+  // Picking a folder creates a plain project (workspace + thread), not a persistent project Roder.
+  const pickProjectFolder = useCallback(
+    async (folder: string) => {
+      setProjectPickerOpen(false);
+      if (projectCreating) return;
+      setProjectCreating(true);
+      try {
+        const created = await createProjectThread({ roots: [{ path: folder }], defaultRootPath: folder });
+        if (created) {
+          followBottom();
+          setComposerFocusSignal((value) => value + 1);
+          await navigate({ to: "/threads/$threadId", params: { threadId: created.threadId }, search: true });
+        }
+      } finally {
+        setProjectCreating(false);
+      }
+    },
+    [createProjectThread, followBottom, navigate, projectCreating],
+  );
   const newProject = useCallback(() => {
     if (projectCreating) return;
     followBottom();
@@ -276,7 +316,7 @@ export function useAppShellController(): AppShellController {
         setProjectPickerInitialPath(initialProjectPickerPath(activeCwd, window.roderDesktop.homeDir));
         setProjectPickerOpen(true);
       },
-      onPick: pickProjectFolder,
+      onPick: (folder) => void pickProjectFolder(folder),
     });
   }, [activeWorkspaceCwd, followBottom, pickProjectFolder, projectCreating, selectedWorkspaceCwd, status.cwd]);
   async function createConfiguredProject(params: ProjectRoderAgentConfig): Promise<void> {
@@ -596,6 +636,7 @@ export function useAppShellController(): AppShellController {
     appShellContext,
     layoutProps: {
       latestReviewChanges,
+      subagentsSummary,
       activeThread,
       activeThreadId: routeActiveThreadId,
       activeThreadGoal: agent.activeThreadGoal,
@@ -639,7 +680,7 @@ export function useAppShellController(): AppShellController {
       onFileSearchSelect: selectFileSearchPath,
       onProjectConfigOpenChange: setProjectConfigOpen,
       onProjectPickerOpenChange: setProjectPickerOpen,
-      onPickProjectFolder: pickProjectFolder,
+      onPickProjectFolder: (folder) => void pickProjectFolder(folder),
       onNewProject: newProject,
       onNewThread: newThread,
       onNewThreadInFolder: newThreadInFolder,
@@ -669,4 +710,52 @@ function isDesignCanvasNotification(method: string): boolean {
   return (
     method === "design/documentChanged" || method === "design/selectionChanged" || method === "design/exportCompleted"
   );
+}
+
+function summarizeSwarmForTopBar(
+  snapshot: SwarmSnapshot,
+): { total: number; active: number; isSwarm: boolean } | undefined {
+  if (!snapshot.hasSwarmData) {
+    return undefined;
+  }
+  const workers = snapshot.owners.filter((owner) => owner.role !== "coordinator");
+  const activeWorkers = workers.filter(
+    (owner) => owner.status === "running" || owner.status === "queued" || owner.status === "waiting_for_approval",
+  ).length;
+  const total =
+    workers.length > 0
+      ? workers.length
+      : snapshot.counts.issuesTotal > 0
+        ? snapshot.counts.issuesTotal
+        : snapshot.counts.boardTotal > 0
+          ? snapshot.counts.boardTotal
+          : (snapshot.progress?.total ?? snapshot.counts.ownersTotal);
+  if (total <= 0) {
+    return undefined;
+  }
+  const active =
+    workers.length > 0
+      ? activeWorkers
+      : snapshot.progress?.active
+        ? Math.max(
+            1,
+            snapshot.progress.total -
+              snapshot.progress.completed -
+              snapshot.progress.failed -
+              snapshot.progress.aborted,
+          )
+        : snapshot.isLive
+          ? 1
+          : 0;
+  const isSwarm = Boolean(
+    snapshot.teamId ||
+    snapshot.mode === "team" ||
+    snapshot.mode === "fanout" ||
+    snapshot.mode === "mixed" ||
+    snapshot.progress !== null ||
+    snapshot.channels.length > 0 ||
+    snapshot.board.some((entry) => entry.source !== "lifecycle") ||
+    workers.length > 1,
+  );
+  return { total, active, isSwarm };
 }

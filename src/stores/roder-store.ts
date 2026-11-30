@@ -32,6 +32,13 @@ import {
   type SubagentLifecycleByThread,
   type SubagentTracesByThread,
 } from "@/lib/subagent-traces";
+import {
+  emptySwarmStoreSlice,
+  hydrateSwarmTeamRead,
+  hydrateSwarmTeams,
+  reduceSwarmNotification,
+} from "@/lib/swarm-state";
+import type { SwarmStoreSlice } from "@/types/swarm";
 import { reducePendingWaitRequests, setWaitRequestResolving } from "@/lib/roder-wait-requests";
 import {
   clearThreadUnreadFinished,
@@ -102,7 +109,7 @@ import {
   type ThreadHistoryState,
 } from "@/lib/thread-history-state";
 
-type RoderStore = {
+type RoderStore = SwarmStoreSlice & {
   status: RoderStatus;
   stderr: string[];
   threads: RoderThread[];
@@ -234,6 +241,9 @@ type RoderStore = {
   applyStatus: (status: RoderStatus) => void;
   applyStderr: (message: string) => void;
   applyNotification: (notification: RoderNotification) => void;
+  hydrateSwarmForThread: (threadId: string) => Promise<void>;
+  sendSwarmMemberMessage: (teamId: string, memberId: string, text: string) => Promise<void>;
+  interruptSwarmMember: (teamId: string, memberId: string, turnId?: string) => Promise<void>;
 };
 
 type ThreadControlState = {
@@ -616,6 +626,7 @@ export const useRoderStore = create<RoderStore>()(
       subagentLifecycleByThread: {},
       teamLeadThreadByTeamId: {},
       teamMemberTitlesByKey: {},
+      ...emptySwarmStoreSlice(),
       roderThreadTitles: null,
       refreshRoderThreadTitles: async () => {
         const generation = ++roderTitlesGeneration;
@@ -1006,6 +1017,7 @@ export const useRoderStore = create<RoderStore>()(
           });
           if (!options.deferRead && get().threadHistoryByThread[threadId]?.requestId === requestId) {
             void hydrateSubagentTracesForThread(threadId, incoming.turns ?? [], get, set);
+            void get().hydrateSwarmForThread(threadId);
           }
         } catch (error) {
           set((state) => {
@@ -1125,6 +1137,8 @@ export const useRoderStore = create<RoderStore>()(
             const { [threadId]: _archivedSubagentTraces, ...subagentTracesByThread } = state.subagentTracesByThread;
             const { [threadId]: _archivedSubagentLifecycle, ...subagentLifecycleByThread } =
               state.subagentLifecycleByThread;
+            const { [threadId]: _archivedSwarmTeamIds, ...swarmTeamIdsByThread } = state.swarmTeamIdsByThread;
+            const { [threadId]: _archivedSwarmProgress, ...swarmProgressByThread } = state.swarmProgressByThread;
             return {
               threads: state.threads.filter((thread) => thread.id !== threadId),
               threadDetails,
@@ -1135,6 +1149,8 @@ export const useRoderStore = create<RoderStore>()(
               hunkRevisionByThread,
               subagentTracesByThread,
               subagentLifecycleByThread,
+              swarmTeamIdsByThread,
+              swarmProgressByThread,
               unreadFinishedThreads: clearThreadUnreadFinished(state.unreadFinishedThreads, threadId),
               activeThreadId: nextActiveThreadId,
               backStack: state.backStack.filter((entry) => entry.threadId !== threadId),
@@ -1437,21 +1453,29 @@ export const useRoderStore = create<RoderStore>()(
             const utility = resolveUtilityModel(models, utilityModel, turnModel?.modelProvider);
             if (utility) {
               const titledThreadId = threadId;
-              void roderIpc.generateSessionTitle({
-                prompt: text.slice(0, 2_000),
-                provider: utility.modelProvider,
-                model: utility.id,
-              })
+              void roderIpc
+                .generateSessionTitle({
+                  prompt: text.slice(0, 2_000),
+                  provider: utility.modelProvider,
+                  model: utility.id,
+                })
                 .then((title) => {
                   if (!title) return;
-                  const generated = { title, openingPreviews: openingMessagePreviews(text, optimisticThreadPreview(text)) };
+                  const generated = {
+                    title,
+                    openingPreviews: openingMessagePreviews(text, optimisticThreadPreview(text)),
+                  };
                   set((state) =>
-                    state.sessionTitles[titledThreadId] ? state : {
-                      sessionTitles: { ...state.sessionTitles, [titledThreadId]: generated },
-                    },
+                    state.sessionTitles[titledThreadId]
+                      ? state
+                      : {
+                          sessionTitles: { ...state.sessionTitles, [titledThreadId]: generated },
+                        },
                   );
                 })
-                .catch(() => { /* The conversation continues with its prompt preview. */ });
+                .catch(() => {
+                  /* The conversation continues with its prompt preview. */
+                });
             }
           }
           const userImages = attachments.flatMap((attachment) =>
@@ -2095,6 +2119,75 @@ export const useRoderStore = create<RoderStore>()(
             }));
           })
           .catch(() => undefined);
+      },
+      hydrateSwarmForThread: async (threadId) => {
+        if (!threadId) {
+          return;
+        }
+        const methods = get().status.appServerMethods ?? [];
+        if (!methods.includes("team/list") || !methods.includes("team/read")) {
+          return;
+        }
+        try {
+          const listed = await roderIpc.listTeams();
+          const teams = Array.isArray(listed?.data) ? listed.data : [];
+          const matched = teams.filter(
+            (team) =>
+              team.leadThreadId === threadId ||
+              team.members.some((member) => member.threadId === threadId || member.parentThreadId === threadId),
+          );
+          if (matched.length === 0) {
+            return;
+          }
+          set((state) => hydrateSwarmTeams(swarmStoreSliceFromState(state), matched));
+
+          const reads = await Promise.all(
+            matched.map(async (team) => {
+              try {
+                return await roderIpc.readTeam(team.id);
+              } catch {
+                return null;
+              }
+            }),
+          );
+
+          set((state) => {
+            let slice = swarmStoreSliceFromState(state);
+            let changed = false;
+            for (const readResult of reads) {
+              if (!readResult) {
+                continue;
+              }
+              const patch = hydrateSwarmTeamRead(slice, readResult.team ?? null, readResult.messages ?? []);
+              if (Object.keys(patch).length > 0) {
+                slice = { ...slice, ...patch };
+                changed = true;
+              }
+            }
+            return changed ? slice : {};
+          });
+        } catch {
+          // Tolerate absent team methods (-32601) and transient hydration failures.
+        }
+      },
+      sendSwarmMemberMessage: async (teamId, memberId, text) => {
+        const trimmed = text.trim();
+        if (!teamId || !memberId || !trimmed) {
+          return;
+        }
+        await roderIpc.messageTeamMember({ teamId, memberId, text: trimmed });
+        await refreshSwarmTeam(teamId, set);
+      },
+      interruptSwarmMember: async (teamId, memberId, turnId) => {
+        if (!teamId || !memberId) {
+          return;
+        }
+        await roderIpc.interruptTeamMember({
+          teamId,
+          memberId,
+          ...(turnId ? { turnId } : {}),
+        });
+        await refreshSwarmTeam(teamId, set);
       },
     }),
     {
@@ -3238,7 +3331,7 @@ function reduceNotification(state: RoderStore, notification: RoderNotification):
     };
   }
 
-  if (
+  const isSubagentTraceMethod =
     notification.method === "turn/subagentTraceCreated" ||
     notification.method === "turn/subagentTraceDelta" ||
     notification.method === "turn/subagentTraceStatusChanged" ||
@@ -3248,37 +3341,46 @@ function reduceNotification(state: RoderStore, notification: RoderNotification):
     notification.method === "team/member/started" ||
     notification.method === "team/member/statusChanged" ||
     notification.method === "team/member/messageDelta" ||
-    notification.method === "team/member/completed"
-  ) {
+    notification.method === "team/member/completed";
+  const isSwarmMethod = SWARM_NOTIFICATION_METHODS.has(notification.method);
+
+  if (isSubagentTraceMethod || isSwarmMethod) {
     const fallbackThreadId = state.activeThreadId || null;
-    const threadIdForLifecycle =
-      subagentNotificationThreadId(params) ??
-      teamNotificationThreadId(params, state.teamLeadThreadByTeamId) ??
-      fallbackThreadId ??
-      "";
-    const afterMessageId = lastMessageIdForThread(state, threadIdForLifecycle);
-    const patch = reduceSubagentTraceNotification(
-      {
-        subagentTracesByThread: state.subagentTracesByThread,
-        subagentLifecycleByThread: state.subagentLifecycleByThread,
-        teamLeadThreadByTeamId: state.teamLeadThreadByTeamId,
-        teamMemberTitlesByKey: state.teamMemberTitlesByKey,
-      },
-      notification.method,
-      params,
-      afterMessageId,
-      {
-        fallbackThreadId,
-        resolveThreadTitle: (threadId) =>
-          state.threadDetails[threadId]?.preview ??
-          state.threads.find((thread) => thread.id === threadId)?.preview ??
-          null,
-      },
-    );
-    if (!patch) {
+    const teamFallbackThreadId = teamNotificationThreadId(params, state.teamLeadThreadByTeamId) ?? fallbackThreadId;
+    let subagentPatch: Partial<RoderStore> | null = null;
+    if (isSubagentTraceMethod) {
+      const threadIdForLifecycle = subagentNotificationThreadId(params) ?? teamFallbackThreadId ?? "";
+      const afterMessageId = lastMessageIdForThread(state, threadIdForLifecycle);
+      subagentPatch = reduceSubagentTraceNotification(
+        {
+          subagentTracesByThread: state.subagentTracesByThread,
+          subagentLifecycleByThread: state.subagentLifecycleByThread,
+          teamLeadThreadByTeamId: state.teamLeadThreadByTeamId,
+          teamMemberTitlesByKey: state.teamMemberTitlesByKey,
+        },
+        notification.method,
+        params,
+        afterMessageId,
+        {
+          fallbackThreadId,
+          resolveThreadTitle: (threadId) =>
+            state.threadDetails[threadId]?.preview ??
+            state.threads.find((thread) => thread.id === threadId)?.preview ??
+            null,
+        },
+      );
+    }
+
+    const swarmPatch = isSwarmMethod
+      ? reduceSwarmNotification(swarmStoreSliceFromState(state), notification.method, params, {
+          fallbackThreadId: teamFallbackThreadId,
+        })
+      : null;
+
+    if (!subagentPatch && !swarmPatch) {
       return waitPatch;
     }
-    return { ...waitPatch, ...patch };
+    return { ...waitPatch, ...subagentPatch, ...swarmPatch };
   }
 
   if (notification.method === "agentSwarm/modeChanged") {
@@ -3426,6 +3528,41 @@ function teamNotificationThreadId(
     return teamLeadThreadByTeamId[teamId];
   }
   return null;
+}
+
+const SWARM_NOTIFICATION_METHODS = new Set([
+  "team/started",
+  "team/member/started",
+  "team/member/statusChanged",
+  "team/member/messageDelta",
+  "team/member/completed",
+  "team/cleanupCompleted",
+  "agentSwarm/started",
+  "agentSwarm/progress",
+  "agentSwarm/completed",
+]);
+
+function swarmStoreSliceFromState(state: RoderStore): SwarmStoreSlice {
+  return {
+    swarmTeamsById: state.swarmTeamsById,
+    swarmTeamIdsByThread: state.swarmTeamIdsByThread,
+    swarmMailboxByTeamId: state.swarmMailboxByTeamId,
+    swarmProgressByThread: state.swarmProgressByThread,
+  };
+}
+
+async function refreshSwarmTeam(teamId: string, set: RoderStoreSet): Promise<void> {
+  try {
+    const readResult = await roderIpc.readTeam(teamId);
+    if (!readResult) {
+      return;
+    }
+    set((state) =>
+      hydrateSwarmTeamRead(swarmStoreSliceFromState(state), readResult.team ?? null, readResult.messages ?? []),
+    );
+  } catch {
+    // Non-fatal: the member action already succeeded; live notifications will converge state.
+  }
 }
 
 async function hydrateSubagentTracesForThread(

@@ -162,6 +162,7 @@ export function transcriptEntryKey(entry: TranscriptMessageEntry): string {
 export function transcriptEntryDisclosureKey(entry: TranscriptMessageEntry, key: string): string | undefined {
   if (
     entry.kind === "activityGroup" ||
+    entry.kind === "subagentGroup" ||
     entry.kind === "readFileGroup" ||
     entry.kind === "readSkillGroup" ||
     entry.kind === "searchGroup" ||
@@ -303,6 +304,16 @@ function transcriptEntriesEquivalent(left: TranscriptMessageEntry, right: Transc
   if (left.kind === "activityGroup" || right.kind === "activityGroup") {
     return false;
   }
+  if (left.kind === "subagentGroup" && right.kind === "subagentGroup") {
+    return (
+      left.live === right.live &&
+      left.messages.length === right.messages.length &&
+      left.messages.every((message, index) => message === right.messages[index])
+    );
+  }
+  if (left.kind === "subagentGroup" || right.kind === "subagentGroup") {
+    return false;
+  }
   return (
     left.messages.length === right.messages.length &&
     left.messages.every((message, index) => message === right.messages[index])
@@ -322,12 +333,15 @@ function sameActivitySummary(
 }
 
 export function isTranscriptToolEntry(entry: TranscriptMessageEntry | undefined): boolean {
+  if (!entry || entry.kind === "subagentGroup") {
+    return false;
+  }
   return (
-    entry?.kind === "activityGroup" ||
-    entry?.kind === "readFileGroup" ||
-    entry?.kind === "readSkillGroup" ||
-    entry?.kind === "searchGroup" ||
-    entry?.message.role === "tool"
+    entry.kind === "activityGroup" ||
+    entry.kind === "readFileGroup" ||
+    entry.kind === "readSkillGroup" ||
+    entry.kind === "searchGroup" ||
+    entry.message.role === "tool"
   );
 }
 
@@ -384,6 +398,10 @@ function messageSearchText(message: ConversationMessage): string {
   return [
     message.toolSummary,
     message.toolSubject,
+    message.orchestratorSubagent?.prompt,
+    message.orchestratorSubagent?.model,
+    message.orchestratorSubagent?.recipient,
+    message.orchestratorSubagent?.conversationId,
     message.toolInput ? `$ ${message.toolInput}` : "",
     message.toolOutput,
     message.toolPreview,

@@ -54,6 +54,7 @@ import {
 } from "@/lib/transcript-rows";
 import { CompactToolGroup } from "./compact-tool-group";
 import { MessageContent } from "./message-content";
+import { OrchestratorSubagentsCard } from "./orchestrator-subagents-card";
 import { PhaseMessage } from "./phase-message";
 import { SubagentLifecycleChip } from "./subagent-lifecycle-chip";
 import { SubagentMessageCard } from "./subagent-message-card";
@@ -90,6 +91,7 @@ export type TranscriptProps = {
   onRetryHistory?: () => Promise<void>;
   navigationThreadId?: string;
   onLoadNavigationMessage?: (id: string, isCancelled: () => boolean, signal: AbortSignal) => Promise<void>;
+  onOpenSubagentsPanel?: () => void;
   indexedHistory?: TranscriptHistoryIndex;
 };
 
@@ -125,6 +127,7 @@ export function Transcript({
   onRetryHistory,
   navigationThreadId,
   onLoadNavigationMessage,
+  onOpenSubagentsPanel,
   indexedHistory,
 }: TranscriptProps): React.JSX.Element {
   const skills = useSkillsStore((state) => state.skills);
@@ -772,6 +775,7 @@ export function Transcript({
                     viewportRef={viewportRef}
                     virtualSize={virtualItem.size}
                     onReloadHistory={onRetryHistory}
+                    onOpenSubagentsPanel={onOpenSubagentsPanel}
                     disclosureOpenByKey={disclosureOpenByKey}
                     onDisclosureOpenChange={setDisclosureOpen}
                   />
@@ -839,6 +843,7 @@ function TranscriptVirtualContent({
   viewportRef,
   virtualSize,
   onReloadHistory,
+  onOpenSubagentsPanel,
   disclosureOpenByKey,
   onDisclosureOpenChange,
 }: {
@@ -849,6 +854,7 @@ function TranscriptVirtualContent({
   viewportRef: React.RefObject<HTMLDivElement | null>;
   virtualSize: number;
   onReloadHistory?: () => Promise<void>;
+  onOpenSubagentsPanel?: () => void;
   disclosureOpenByKey: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
 }): React.JSX.Element {
@@ -862,6 +868,7 @@ function TranscriptVirtualContent({
         viewportRef={viewportRef}
         placeholderItemSize={virtualSize / (row.end - row.start)}
         onReloadHistory={onReloadHistory}
+        onOpenSubagentsPanel={onOpenSubagentsPanel}
       />
     );
   return (
@@ -870,6 +877,7 @@ function TranscriptVirtualContent({
       skills={skills}
       disclosureOpenByKey={disclosureOpenByKey}
       onDisclosureOpenChange={onDisclosureOpenChange}
+      onOpenSubagentsPanel={onOpenSubagentsPanel}
     />
   );
 }
@@ -881,6 +889,7 @@ function TranscriptHistoryBlock({
   viewportRef,
   placeholderItemSize,
   onReloadHistory,
+  onOpenSubagentsPanel,
 }: {
   row: Extract<TranscriptRow, { kind: "history" }>;
   history: TranscriptHistoryIndex;
@@ -888,6 +897,7 @@ function TranscriptHistoryBlock({
   viewportRef: React.RefObject<HTMLDivElement | null>;
   placeholderItemSize: number;
   onReloadHistory?: () => Promise<void>;
+  onOpenSubagentsPanel?: () => void;
 }): React.JSX.Element {
   const snapshot = useSyncExternalStore(history.cache.subscribe, history.cache.getSnapshot, history.cache.getSnapshot);
   useMountEffect(() => history.cache.retainRange(row.start, row.end));
@@ -906,6 +916,7 @@ function TranscriptHistoryBlock({
             skills={skills}
             disclosures={disclosures}
             onDisclosureOpenChange={onDisclosureOpenChange}
+            onOpenSubagentsPanel={onOpenSubagentsPanel}
           />
         ) : (
           <TranscriptHistoryGap
@@ -929,11 +940,13 @@ function HistoryPageRows({
   skills,
   disclosures,
   onDisclosureOpenChange,
+  onOpenSubagentsPanel,
 }: {
   thread: import("@/types/roder").RoderThread;
   skills: SkillDescriptor[];
   disclosures: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
+  onOpenSubagentsPanel?: () => void;
 }): React.JSX.Element {
   const rows = useMemo(() => buildTranscriptRows({ messages: messagesFromThread(thread) }), [thread]);
   return (
@@ -945,6 +958,7 @@ function HistoryPageRows({
             skills={skills}
             disclosureOpenByKey={disclosures}
             onDisclosureOpenChange={onDisclosureOpenChange}
+            onOpenSubagentsPanel={onOpenSubagentsPanel}
           />
         </div>
       ))}
@@ -1019,11 +1033,13 @@ function TranscriptHistoryGap({
 const TranscriptRowView = memo(function TranscriptRowView({
   disclosureOpenByKey,
   onDisclosureOpenChange,
+  onOpenSubagentsPanel,
   row,
   skills,
 }: {
   disclosureOpenByKey: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
+  onOpenSubagentsPanel?: () => void;
   row: TranscriptRow;
   skills: SkillDescriptor[];
 }): React.JSX.Element | null {
@@ -1040,6 +1056,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
     <TranscriptEntryView
       disclosureOpenByKey={disclosureOpenByKey}
       onDisclosureOpenChange={onDisclosureOpenChange}
+      onOpenSubagentsPanel={onOpenSubagentsPanel}
       row={row}
       skills={skills}
     />
@@ -1049,11 +1066,13 @@ const TranscriptRowView = memo(function TranscriptRowView({
 const TranscriptEntryView = memo(function TranscriptEntryView({
   disclosureOpenByKey,
   onDisclosureOpenChange,
+  onOpenSubagentsPanel,
   row,
   skills,
 }: {
   disclosureOpenByKey: TranscriptDisclosureState;
   onDisclosureOpenChange: (key: string, open: boolean) => void;
+  onOpenSubagentsPanel?: () => void;
   row: TranscriptEntryRow;
   skills: SkillDescriptor[];
 }): React.JSX.Element {
@@ -1067,7 +1086,10 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
   });
   const rowDisclosureKey = row.disclosureKey;
   const disclosureControl = rowDisclosureKey
-    ? getDisclosureControl(rowDisclosureKey, entry.kind === "activityGroup" && Boolean(entry.live))
+    ? getDisclosureControl(
+        rowDisclosureKey,
+        (entry.kind === "activityGroup" && Boolean(entry.live)) || entry.kind === "subagentGroup",
+      )
     : {};
   const getEntryDisclosureControl =
     rowDisclosureKey && entry.kind === "activityGroup"
@@ -1090,6 +1112,13 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
           live={entry.live}
           getEntryDisclosureControl={getEntryDisclosureControl}
           summary={entry.summary}
+          {...disclosureControl}
+        />
+      ) : entry.kind === "subagentGroup" ? (
+        <OrchestratorSubagentsCard
+          messages={entry.messages}
+          live={entry.live}
+          onOpenSubagentsPanel={onOpenSubagentsPanel}
           {...disclosureControl}
         />
       ) : entry.kind === "readFileGroup" ? (
@@ -1158,6 +1187,9 @@ export function estimateTranscriptRowSize(row: TranscriptRow | undefined): numbe
   }
   if (row.entryIsTool) {
     return 36;
+  }
+  if (row.entry.kind === "subagentGroup") {
+    return 72 + row.entry.messages.length * 64;
   }
   if (row.entry.kind === "message") {
     const deliveries = subagentMessagesForMessage(row.entry.message);

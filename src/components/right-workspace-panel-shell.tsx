@@ -1,9 +1,10 @@
 import * as React from "react";
 import type { CSSProperties } from "react";
-import { Bot, Check, Plus, X } from "lucide-react";
-import { subagentThreadShortcuts } from "@/lib/thread-list-subagents";
+import { Bot, Check, Network, Plus, X } from "lucide-react";
+import { selectThreadSwarmSnapshot } from "@/lib/swarm-selectors";
 import { useRoderStore } from "@/stores/roder-store";
 import type { SubagentTraceView } from "@/types/roder";
+import type { SwarmProgressState, SwarmSnapshot } from "@/types/swarm";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -225,10 +226,34 @@ function PanelAddMenu({
   onSelectThread?: (threadId: string) => void;
 }): React.JSX.Element {
   const contentRef = React.useRef<HTMLDivElement | null>(null);
-  const traces = useRoderStore((state) =>
+  const nativeTraces = useRoderStore((state) =>
     threadId ? (state.subagentTracesByThread[threadId] ?? emptyTraces) : emptyTraces,
   );
-  const shortcuts = subagentThreadShortcuts(traces);
+  const threadDetailsById = useRoderStore((state) => state.threadDetails);
+  const thread = useRoderStore((state) =>
+    threadId ? (state.threadDetails[threadId] ?? state.threads.find((item) => item.id === threadId)) : undefined,
+  );
+  const swarmTeamsById = useRoderStore((state) => state.swarmTeamsById);
+  const swarmTeamIdsByThread = useRoderStore((state) => state.swarmTeamIdsByThread);
+  const swarmMailboxByTeamId = useRoderStore((state) => state.swarmMailboxByTeamId);
+  const swarmProgress = useRoderStore((state) =>
+    threadId ? (state.swarmProgressByThread[threadId] ?? emptySwarmProgress) : emptySwarmProgress,
+  );
+  const swarmSnapshot = threadId
+    ? selectThreadSwarmSnapshot({
+        threadId,
+        thread,
+        childThreadsById: threadDetailsById,
+        nativeTraces,
+        swarmTeamsById,
+        swarmTeamIdsByThread,
+        swarmMailboxByTeamId,
+        swarmProgress,
+      })
+    : null;
+  const shortcuts = buildPanelSwarmShortcuts(threadId, swarmSnapshot);
+  const swarmActivitySummary = summarizePanelSwarmActivity(swarmSnapshot);
+  const hasTeamSwarm = Boolean(swarmSnapshot?.teamId || swarmSnapshot?.mode === "team");
 
   React.useLayoutEffect(() => {
     if (!menuOpen) {
@@ -297,6 +322,17 @@ function PanelAddMenu({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
                   <span className="truncate font-medium text-foreground">{entry.title}</span>
+                  {entry.id === "subagents" && swarmActivitySummary.total > 0 ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted/40 px-1.5 py-0.5 text-sm font-medium tabular-nums text-muted-foreground">
+                      <span>{swarmActivitySummary.total}</span>
+                      {swarmActivitySummary.active > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600">
+                          <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                          <span>{swarmActivitySummary.active}</span>
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
                   {entry.shortcutLabel && (
                     <kbd className="ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 text-sm font-medium text-muted-foreground">
                       {entry.shortcutLabel}
@@ -310,20 +346,27 @@ function PanelAddMenu({
           ))}
         </DropdownMenuGroup>
         {shortcuts.length > 0 && onSelectThread ? (
-          <DropdownMenuGroup aria-label="Subagents" className="mt-1 border-t border-border pt-1">
-            <div className="px-2 py-1.5 text-sm font-medium text-muted-foreground">Subagents · {shortcuts.length}</div>
-            {shortcuts.map((trace) => (
+          <DropdownMenuGroup
+            aria-label={hasTeamSwarm ? "Swarm threads" : "Subagents"}
+            className="mt-1 border-t border-border pt-1"
+          >
+            <div className="px-2 py-1.5 text-sm font-medium text-muted-foreground">
+              {hasTeamSwarm ? "Swarm threads" : "Subagents"} · {shortcuts.length}
+            </div>
+            {shortcuts.map((shortcut) => (
               <DropdownMenuItem
-                key={trace.childThreadId}
+                key={shortcut.childThreadId}
                 className="min-h-12 rounded-lg p-2"
-                onSelect={() => onSelectThread(trace.childThreadId)}
+                onSelect={() => onSelectThread(shortcut.childThreadId)}
               >
-                <Bot className="size-4 shrink-0 text-muted-foreground" />
+                {shortcut.isTeamMember ? (
+                  <Network className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <Bot className="size-4 shrink-0 text-muted-foreground" />
+                )}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{trace.title}</span>
-                  <span className="block truncate text-sm text-muted-foreground">
-                    {[trace.role, trace.model, trace.status.replace(/_/gu, " ")].filter(Boolean).join(" · ")}
-                  </span>
+                  <span className="block truncate font-medium">{shortcut.title}</span>
+                  <span className="block truncate text-sm text-muted-foreground">{shortcut.subtitle}</span>
                 </span>
               </DropdownMenuItem>
             ))}
@@ -335,6 +378,74 @@ function PanelAddMenu({
 }
 
 const emptyTraces: SubagentTraceView[] = [];
+const emptySwarmProgress: SwarmProgressState[] = [];
+
+type PanelSwarmShortcut = {
+  childThreadId: string;
+  title: string;
+  subtitle: string;
+  updatedAt: number;
+  isTeamMember: boolean;
+};
+
+function buildPanelSwarmShortcuts(threadId: string | undefined, snapshot: SwarmSnapshot | null): PanelSwarmShortcut[] {
+  if (!snapshot) {
+    return [];
+  }
+  const byChild = new Map<string, PanelSwarmShortcut>();
+  for (const owner of snapshot.owners) {
+    if (owner.role === "coordinator" || !owner.childThreadId || owner.childThreadId === threadId) {
+      continue;
+    }
+    const existing = byChild.get(owner.childThreadId);
+    if (!existing || owner.updatedAt >= existing.updatedAt) {
+      byChild.set(owner.childThreadId, {
+        childThreadId: owner.childThreadId,
+        title: owner.name || owner.handle,
+        subtitle: [owner.roleLabel, owner.model, owner.status.replace(/_/gu, " ")].filter(Boolean).join(" · "),
+        updatedAt: owner.updatedAt,
+        isTeamMember: owner.source === "team",
+      });
+    }
+  }
+  return [...byChild.values()].toSorted((left, right) => right.updatedAt - left.updatedAt);
+}
+
+function summarizePanelSwarmActivity(snapshot: SwarmSnapshot | null): { total: number; active: number } {
+  if (!snapshot?.hasSwarmData) {
+    return { total: 0, active: 0 };
+  }
+  const workers = snapshot.owners.filter((owner) => owner.role !== "coordinator");
+  const activeWorkers = workers.filter(
+    (owner) => owner.status === "running" || owner.status === "queued" || owner.status === "waiting_for_approval",
+  ).length;
+  const total =
+    workers.length > 0
+      ? workers.length
+      : snapshot.counts.issuesTotal > 0
+        ? snapshot.counts.issuesTotal
+        : snapshot.counts.boardTotal > 0
+          ? snapshot.counts.boardTotal
+          : (snapshot.progress?.total ?? snapshot.counts.ownersTotal);
+  if (total <= 0) {
+    return { total: 0, active: 0 };
+  }
+  const active =
+    workers.length > 0
+      ? activeWorkers
+      : snapshot.progress?.active
+        ? Math.max(
+            1,
+            snapshot.progress.total -
+              snapshot.progress.completed -
+              snapshot.progress.failed -
+              snapshot.progress.aborted,
+          )
+        : snapshot.isLive
+          ? 1
+          : 0;
+  return { total, active };
+}
 
 function WorkspacePanelEmptyState({
   entries,
