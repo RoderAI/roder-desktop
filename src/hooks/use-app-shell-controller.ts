@@ -3,10 +3,12 @@ import { useQueryStates, type SetValues } from "nuqs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppShellContextValue } from "@/components/app-shell-context";
 import type { AppShellLayoutProps } from "@/components/app-shell-layout";
+import type { CommandPaletteRouteTarget } from "@/components/command-palette-dialog";
 import { useExtensionThemes } from "@/hooks/use-extension-themes";
 import { activeThreadMessagesSnapshot, useRoderAgent } from "@/hooks/use-roder-agent";
 import { useThreadHunkSummary } from "@/hooks/use-thread-hunk-summary";
 import { loadedTurnIdsKey } from "@/lib/thread-hunk-loading";
+import { matchesShortcut } from "@/lib/platform-shortcuts";
 import { finishedFolderTurnSummaries, finishedReviewTurnKey } from "@/lib/review-changes";
 import type { FilePanelIndexedPath, FilePanelSelectionIntent } from "@/lib/file-panel";
 import { mergedCommandDescriptors } from "@/lib/native-commands";
@@ -106,6 +108,7 @@ export function useAppShellController(): AppShellController {
   const [projectCreationError, setProjectCreationError] = useState<string | null>(null);
   const [createdProjectThread, setCreatedProjectThread] = useState<CreatedProjectThread | null>(null);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [fileSearchSelectionIntent, setFileSearchSelectionIntent] = useState<FilePanelSelectionIntent | null>(null);
   const activePanel = routeSearch.panelActive;
   const panelTabs = routeSearch.panelTabs;
@@ -368,9 +371,57 @@ export function useAppShellController(): AppShellController {
       }
       if (appCommand.command === "openFileSearch") {
         setFileSearchOpen(true);
+        return;
+      }
+      if ((appCommand.command as string) === "openCommandPalette") {
+        setCommandPaletteOpen((open) => !open);
       }
     });
   }, [navigate, newProject, newThread, setRouteSearch]);
+
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent): void {
+      if (event.repeat || event.isComposing) {
+        return;
+      }
+      if (matchesShortcut(event, "k", { mod: true })) {
+        event.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+        return;
+      }
+      if (matchesShortcut(event, "b", { mod: true })) {
+        event.preventDefault();
+        void setRouteSearch((current) => ({ sidebar: !current.sidebar }), { history: "replace" });
+        return;
+      }
+      if (matchesShortcut(event, "b", { mod: true, shift: true })) {
+        event.preventDefault();
+        void setRouteSearch((current) => toggleWorkspacePanelShell(current), { history: "replace" });
+        return;
+      }
+      if (matchesShortcut(event, "e", { mod: true, shift: true })) {
+        event.preventDefault();
+        void setRouteSearch((current) => openWorkspacePanelTab(current, "files"), { history: "replace" });
+        return;
+      }
+      if (matchesShortcut(event, "g", { mod: true, shift: true })) {
+        event.preventDefault();
+        void setRouteSearch((current) => openWorkspacePanelTab(current, "review"), { history: "replace" });
+        return;
+      }
+      if (matchesShortcut(event, "j", { mod: true })) {
+        event.preventDefault();
+        void setRouteSearch((current) => openWorkspacePanelTab(current, "terminal"), { history: "replace" });
+        return;
+      }
+      if (matchesShortcut(event, "s", { mod: true, shift: true })) {
+        event.preventDefault();
+        void setRouteSearch((current) => openWorkspacePanelTab(current, "subagents"), { history: "replace" });
+      }
+    }
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [setRouteSearch]);
   const attachToComposer = useCallback(
     (attachment: DesktopAttachment) => {
       setComposerAttachments((attachments) =>
@@ -561,6 +612,21 @@ export function useAppShellController(): AppShellController {
   const openPlugins = useCallback(() => {
     void navigate({ to: defaultPluginsRoute(), search: true });
   }, [navigate]);
+  const navigatePaletteRoute = useCallback(
+    (to: CommandPaletteRouteTarget) => {
+      void navigate({ to, search: true });
+    },
+    [navigate],
+  );
+  const compactActiveContext = useCallback(() => {
+    if (!routeActiveThreadId) {
+      return;
+    }
+    const latestTurnId = activeThread?.turns?.at(-1)?.id ?? "manual";
+    void window.roderDesktop
+      .request("thread/compact", { threadId: routeActiveThreadId, turnId: latestTurnId })
+      .catch(() => undefined);
+  }, [activeThread?.turns, routeActiveThreadId]);
   const openSettings = useCallback(
     (section: string) => {
       void navigate({ to: "/settings/$section", params: { section }, search: true });
@@ -655,6 +721,7 @@ export function useAppShellController(): AppShellController {
       reviewScope: routeSearch.reviewScope,
       reviewTurnId: routeSearch.reviewTurnId,
       panelTabs: routeSearch.panelTabs,
+      commandPaletteOpen,
       fileSearchOpen,
       fileSearchSelectionIntent,
       selectedExtensionId,
@@ -676,8 +743,11 @@ export function useAppShellController(): AppShellController {
       onLoadMoreThreads: agent.loadMoreThreads,
       onAttachToComposer: attachToComposer,
       onCreateProject: createConfiguredProject,
+      onCommandPaletteOpenChange: setCommandPaletteOpen,
+      onCompactContext: compactActiveContext,
       onFileSearchOpenChange: setFileSearchOpen,
       onFileSearchSelect: selectFileSearchPath,
+      onNavigateRoute: navigatePaletteRoute,
       onProjectConfigOpenChange: setProjectConfigOpen,
       onProjectPickerOpenChange: setProjectPickerOpen,
       onPickProjectFolder: (folder) => void pickProjectFolder(folder),

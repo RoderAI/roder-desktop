@@ -1,12 +1,10 @@
 import {
   ArrowLeft,
   Bot,
-  Braces,
   Cog,
   Cloud,
   Cpu,
   Database,
-  GitBranch,
   KeyRound,
   Laptop,
   Monitor,
@@ -18,11 +16,11 @@ import {
   Sparkles,
   Sun,
   TerminalSquare,
-  UserRound,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ExtensionsSettingsPanel } from "@/components/extensions/extensions-settings-panel";
 import { SettingsBrowserPanel } from "@/components/settings-browser-panel";
@@ -34,6 +32,7 @@ import { SettingsCloudMachinesPanel } from "@/components/settings-cloud-machines
 import { SkillsSettingsPanel } from "@/components/settings-skills-panel";
 import { SettingsMcpPanel } from "@/components/settings-mcp-panel";
 import { SettingsUsagePanel } from "@/components/settings-usage-panel";
+import { currentPlatform } from "@/lib/platform-shortcuts";
 import { parseTerminalThemeJson, terminalThemeForSettings, terminalThemePresets } from "@/lib/terminal-theme";
 import {
   presetsForScheme,
@@ -51,16 +50,38 @@ export function SettingsView({
   section,
   onClose,
   onSectionChange,
+  platform = currentPlatform(),
 }: {
   section: SettingsSection;
   onClose: () => void;
   onSectionChange: (section: SettingsSection) => void;
+  platform?: string;
 }): React.JSX.Element {
   const resetTheme = useThemeStore((state) => state.resetTheme);
 
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], [role="listbox"], [role="menu"]')) {
+        return;
+      }
+      event.preventDefault();
+      onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
     <div className="fixed inset-0 z-[80] flex bg-background text-foreground">
-      <aside className="drag-region flex min-h-0 w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-sidebar px-2 pb-4 pt-14 text-sidebar-foreground">
+      <aside
+        className={cn(
+          "drag-region flex min-h-0 w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-sidebar px-2 pb-4 text-sidebar-foreground",
+          platform === "darwin" ? "pt-14" : "pt-4",
+        )}
+      >
         <button
           type="button"
           className="squircle-corners no-drag mb-4 flex h-8 w-full items-center gap-2 rounded-xl px-2 text-left text-base text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground"
@@ -69,7 +90,7 @@ export function SettingsView({
           <ArrowLeft className="size-4" />
           Back to app
         </button>
-        <nav className="no-drag flex flex-col gap-0.5">
+        <nav className="no-drag flex flex-col gap-0.5" aria-label="Settings sections">
           <SettingsNavItem
             id="general"
             active={section === "general"}
@@ -141,31 +162,10 @@ export function SettingsView({
             onClick={onSectionChange}
           />
           <SettingsNavItem
-            id="configuration"
-            active={section === "configuration"}
-            icon={<Braces className="size-4" />}
-            label="Configuration"
-            onClick={onSectionChange}
-          />
-          <SettingsNavItem
-            id="personalization"
-            active={section === "personalization"}
-            icon={<UserRound className="size-4" />}
-            label="Personalization"
-            onClick={onSectionChange}
-          />
-          <SettingsNavItem
             id="mcp"
             active={section === "mcp"}
             icon={<Server className="size-4" />}
             label="MCP servers"
-            onClick={onSectionChange}
-          />
-          <SettingsNavItem
-            id="git"
-            active={section === "git"}
-            icon={<GitBranch className="size-4" />}
-            label="Git"
             onClick={onSectionChange}
           />
           <SettingsNavItem
@@ -204,7 +204,7 @@ export function SettingsView({
           ) : section === "usage" ? (
             <SettingsUsagePanel />
           ) : (
-            <SettingsPlaceholder section={section} />
+            <GeneralSettingsPanel />
           )}
         </div>
       </main>
@@ -228,28 +228,18 @@ function SettingsNavItem({
   return (
     <button
       type="button"
+      aria-current={active ? "page" : undefined}
       className={cn(
         "squircle-corners flex h-8 items-center gap-2 rounded-xl px-2 text-left text-base",
-        active ? "bg-sidebar-active text-sidebar-active-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent",
+        active
+          ? "bg-sidebar-active/20 font-medium text-sidebar-active-foreground"
+          : "text-sidebar-foreground hover:bg-sidebar-active/20",
       )}
       onClick={() => onClick(id)}
     >
       {icon}
       {label}
     </button>
-  );
-}
-
-function SettingsPlaceholder({ section }: { section: SettingsSection }): React.JSX.Element {
-  const title = sectionLabel(section);
-  return (
-    <section className="rounded-xl bg-card p-4 shadow-sm ring-1 ring-border/70">
-      <h1 className="text-base font-medium">{title}</h1>
-      <p className="mt-2 max-w-[560px] text-base text-muted-foreground">
-        This section is wired into settings navigation. Controls for {title.toLowerCase()} can be added here without
-        changing the settings shell.
-      </p>
-    </section>
   );
 }
 
@@ -316,7 +306,11 @@ function AppearancePanel({ onReset }: { onReset: () => void }): React.JSX.Elemen
           label="Use pointer cursors"
           description="Change the cursor when hovering over interactive elements"
         >
-          <Switch ariaLabel="Use pointer cursors" checked={settings.pointerCursors} onChange={setPointerCursors} />
+          <Switch
+            aria-label="Use pointer cursors"
+            checked={settings.pointerCursors}
+            onCheckedChange={setPointerCursors}
+          />
         </SettingsRow>
         <SettingsRow label="UI font size" description="Adjust the base size used for the Roder UI">
           <NumberStepper
@@ -459,9 +453,9 @@ function ThemeEditor({
         <TextRow label="Code font" value={palette.codeFont} onChange={(codeFont) => onChange({ codeFont })} />
         <SettingsRow label="Translucent sidebar">
           <Switch
-            ariaLabel={`${title} translucent sidebar`}
+            aria-label={`${title} translucent sidebar`}
             checked={palette.translucentSidebar}
-            onChange={(translucentSidebar) => onChange({ translucentSidebar })}
+            onCheckedChange={(translucentSidebar) => onChange({ translucentSidebar })}
           />
         </SettingsRow>
         <SettingsRow label="Contrast">
@@ -556,36 +550,6 @@ function SettingsRow({
       </div>
       {children}
     </div>
-  );
-}
-
-function Switch({
-  ariaLabel,
-  checked,
-  onChange,
-}: {
-  ariaLabel: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      className={cn(
-        "relative h-6 w-10 shrink-0 overflow-hidden rounded-full transition-colors",
-        checked ? "bg-primary" : "bg-muted",
-      )}
-      onClick={() => onChange(!checked)}
-      aria-pressed={checked}
-    >
-      <span
-        className={cn(
-          "absolute left-0 top-1 size-4 rounded-full bg-white transition-transform",
-          checked ? "translate-x-5" : "translate-x-1",
-        )}
-      />
-    </button>
   );
 }
 
@@ -734,17 +698,4 @@ function clamp(value: number, min: number, max: number): number {
     return min;
   }
   return Math.min(max, Math.max(min, value));
-}
-
-function sectionLabel(section: SettingsSection): string {
-  switch (section) {
-    case "mcp":
-      return "MCP servers";
-    case "git":
-      return "Git";
-    case "usage":
-      return "Usage";
-    default:
-      return section.slice(0, 1).toUpperCase() + section.slice(1);
-  }
 }

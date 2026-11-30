@@ -3,6 +3,14 @@ import { ChevronDown, ChevronRight, ClipboardList, FolderPlus, Plus, RefreshCw }
 import { useId, useState } from "react";
 import { IssueConversation, threadLabel } from "@/components/roder-issue-conversation";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useMountEffect } from "@/hooks/use-mount-effect";
 import { groupIssues, issueSaveFields, issuesIpc, ownerKey, useIssuesStore } from "@/lib/issues-ipc";
@@ -357,8 +365,11 @@ function IssueEditor({
     setBusy(false);
   }
 
-  async function remove(): Promise<void> {
-    if (!issue || !window.confirm(`Permanently delete issue #${issue.number}?`)) return;
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  async function removeConfirmed(): Promise<void> {
+    if (!issue) return;
+    setConfirmDeleteOpen(false);
     setBusy(true);
     setError(null);
     try {
@@ -578,11 +589,43 @@ function IssueEditor({
           </div>
         ) : null}
         {issue ? (
-          <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => void remove()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-destructive"
+            onClick={() => setConfirmDeleteOpen(true)}
+          >
             Delete issue
           </Button>
         ) : null}
       </fieldset>
+      {issue ? (
+        <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete issue #{issue.number}?</DialogTitle>
+              <DialogDescription>
+                Permanently delete issue #{issue.number}? This action cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={() => setConfirmDeleteOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                disabled={busy}
+                onClick={() => void removeConfirmed()}
+              >
+                Delete
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </form>
   );
 }

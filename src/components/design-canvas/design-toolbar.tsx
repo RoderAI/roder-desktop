@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { memo } from "react";
 import { Button } from "@/components/ui/button";
+import { currentPlatform, shortcutLabel } from "@/lib/platform-shortcuts";
 import { cn } from "@/lib/utils";
 import type { RoderDesignNode } from "@/types/roder";
 import type { DesignViewport, InsertKind } from "./design-canvas-types";
@@ -77,6 +78,7 @@ function DesignToolbarImpl({
   onZoomBy: (delta: number) => void;
   viewport: DesignViewport;
 }): React.JSX.Element {
+  const platform = currentPlatform();
   return (
     <>
       <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-col items-center gap-1 rounded-2xl border border-border/80 bg-background/95 p-1.5 shadow-xl shadow-black/10 backdrop-blur">
@@ -151,35 +153,49 @@ function DesignToolbarImpl({
         <ToolbarButton
           disabled={!undoLabel}
           label={undoLabel ? `Undo ${undoLabel}` : "Undo"}
-          shortcut="⌘Z"
+          shortcut={shortcutLabel(platform, "Z")}
           onClick={() => onUndo()}
         >
           <RefreshCw className="size-5 -scale-x-100" />
         </ToolbarButton>
-        <ToolbarButton disabled={!selectedNode} label="Duplicate" shortcut="⌘D" onClick={() => onDuplicateSelected()}>
+        <ToolbarButton
+          disabled={!selectedNode}
+          label="Duplicate"
+          shortcut={shortcutLabel(platform, "D")}
+          onClick={() => onDuplicateSelected()}
+        >
           <Copy className="size-5" />
         </ToolbarButton>
-        <ToolbarButton disabled={!selectedNode} label="Copy node" shortcut="⌘C" onClick={() => onCopySelected()}>
+        <ToolbarButton
+          disabled={!selectedNode}
+          label="Copy node"
+          shortcut={shortcutLabel(platform, "C")}
+          onClick={() => onCopySelected()}
+        >
           <Copy className="size-5" />
         </ToolbarButton>
-        <ToolbarButton label="Paste node" shortcut="⌘V" onClick={() => onPasteClipboard()}>
+        <ToolbarButton label="Paste node" shortcut={shortcutLabel(platform, "V")} onClick={() => onPasteClipboard()}>
           <Plus className="size-5" />
         </ToolbarButton>
         <ToolbarButton
           disabled={!selectedNode || !canExport}
           label="Export"
-          shortcut="⇧⌘E"
+          shortcut={shortcutLabel(platform, "E", { mod: true, shift: true })}
           onClick={() => onExportSelected()}
         >
           <Download className="size-5" />
         </ToolbarButton>
-        <ToolbarButton label="Import .pen/JSON" shortcut="⇧⌘I" onClick={() => openImportFile()}>
+        <ToolbarButton
+          label="Import .pen/JSON"
+          shortcut={shortcutLabel(platform, "I", { mod: true, shift: true })}
+          onClick={() => openImportFile()}
+        >
           <Upload className="size-5" />
         </ToolbarButton>
         <ToolbarButton
           disabled={!selectedNode || !canExport}
           label="Attach to composer"
-          shortcut="⇧⌘A"
+          shortcut={shortcutLabel(platform, "A", { mod: true, shift: true })}
           onClick={() => onAttachSelected()}
         >
           <MessageSquare className="size-5" />
@@ -187,7 +203,7 @@ function DesignToolbarImpl({
         <ToolbarButton
           disabled={!canExport}
           label="Attach all frames"
-          shortcut="⌥⇧⌘A"
+          shortcut={shortcutLabel(platform, "A", { mod: true, shift: true, alt: true })}
           onClick={() => onAttachRootFrames()}
         >
           <Frame className="size-5" />
@@ -196,13 +212,17 @@ function DesignToolbarImpl({
           <Trash2 className="size-5" />
         </ToolbarButton>
         <div className="my-1 h-px w-7 bg-border" />
-        <ToolbarButton label="Fit canvas" shortcut="⇧1" onClick={() => Promise.resolve(onFitViewport())}>
+        <ToolbarButton
+          label="Fit canvas"
+          shortcut={shortcutLabel(platform, "1", { shift: true })}
+          onClick={() => Promise.resolve(onFitViewport())}
+        >
           <Frame className="size-5" />
         </ToolbarButton>
         <ToolbarButton
           disabled={!selectedNode}
           label="Fit selected"
-          shortcut="⇧2"
+          shortcut={shortcutLabel(platform, "2", { shift: true })}
           onClick={() => Promise.resolve(onFitSelected())}
         >
           <MousePointer2 className="size-5" />
@@ -303,7 +323,7 @@ function ToolbarButton({
       >
         {children}
       </button>
-      <div className="pointer-events-none absolute left-[calc(100%+14px)] top-1/2 z-30 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-zinc-950 px-3 py-2 text-sm font-semibold text-white shadow-lg group-hover:flex">
+      <div className="pointer-events-none absolute left-[calc(100%+14px)] top-1/2 z-30 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-zinc-950 px-3 py-2 text-sm font-semibold text-white shadow-lg group-hover:flex group-focus-within:flex">
         <span className="absolute -left-1 size-2 rotate-45 bg-zinc-950" />
         <span>{label}</span>
         {shortcut && <kbd className="rounded-md bg-white px-2 py-1 text-xs font-bold text-zinc-900">{shortcut}</kbd>}
@@ -311,4 +331,3 @@ function ToolbarButton({
     </div>
   );
 }
-

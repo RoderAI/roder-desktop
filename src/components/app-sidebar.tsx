@@ -42,6 +42,7 @@ import { useRoderStore } from "@/stores/roder-store";
 import type { RoderThread, SubagentTraceView } from "@/types/roder";
 import { DotMatrixSpinner } from "@/components/ui/dot-matrix-spinner";
 import { Kbd } from "@/components/ui/kbd";
+import { currentPlatform, shortcutLabel } from "@/lib/platform-shortcuts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isThreadRunning } from "@/lib/roder-thread";
 import { cn } from "@/lib/utils";
@@ -278,7 +279,7 @@ export function AppSidebar({
         <SidebarRowButton onClick={onNewThread}>
           <CirclePlus className="size-4" />
           <span className="min-w-0 flex-1 truncate">New Agent</span>
-          <Kbd className="ml-auto">⌘+N</Kbd>
+          <Kbd className="ml-auto">{shortcutLabel(currentPlatform(), "N")}</Kbd>
         </SidebarRowButton>
         <SidebarRowButton
           className={cn(activeView === "plugins" && "bg-sidebar-active/20 text-sidebar-active-foreground")}
@@ -903,12 +904,10 @@ export function RoderAgentLinks({
                 <RoderAgentAvatar id={roderAgent.id} sprite={roderAgent.sprite} />
                 <span className="min-w-0 flex-1" title={roderAgent.mission}>
                   <span className="block truncate">{roderAgent.name}</span>
-                  <span className="block truncate text-sm font-normal text-sidebar-muted">
-                    {roderAgent.mission}
-                  </span>
+                  <span className="block truncate text-sm font-normal text-sidebar-muted">{roderAgent.mission}</span>
                 </span>
-                 <RoderNeedsYouBadge count={roderNeedsYouCount(roderAgent, issueProjects, issues)} />
-                 {indicator === "attention" ? (
+                <RoderNeedsYouBadge count={roderNeedsYouCount(roderAgent, issueProjects, issues)} />
+                {indicator === "attention" ? (
                   <span
                     className="flex size-5 shrink-0 items-center justify-center"
                     aria-label="Needs approval or answer"

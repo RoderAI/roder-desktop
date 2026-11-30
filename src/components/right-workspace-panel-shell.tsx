@@ -84,12 +84,15 @@ export function RightWorkspacePanelShell({
 
   return (
     <aside
-      className="right-workspace-panel relative flex h-full w-full min-w-0 flex-col border-l border-border bg-background text-foreground"
+      className={cn(
+        "right-workspace-panel relative flex h-full w-full min-w-0 flex-col border-l border-border bg-background text-foreground",
+        !open && "invisible pointer-events-none",
+      )}
       data-open={open ? "true" : undefined}
       data-layout-frozen={freezeLayout ? "true" : undefined}
       style={frozenLayoutStyle}
       aria-label="Workspace panel"
-      aria-hidden={!open}
+      aria-hidden={!open || undefined}
       inert={!open ? true : undefined}
     >
       <div className="drag-region flex h-(--desktop-header-height) shrink-0 select-none items-center gap-1 border-b border-border px-3">

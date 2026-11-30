@@ -1,7 +1,8 @@
-import { AlertCircle, Check, RefreshCcw, Search, Sparkles } from "lucide-react";
+import { AlertCircle, RefreshCcw, Search, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   filterSkills,
   groupSkillsBySource,
@@ -174,27 +175,14 @@ function EnableSwitch({
   onChange: (checked: boolean) => void;
 }): React.JSX.Element {
   return (
-    <button
-      type="button"
-      className={cn(
-        "relative mt-0.5 h-6 w-10 shrink-0 overflow-hidden rounded-full transition-colors",
-        checked ? "bg-primary" : "bg-muted",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
+    <Switch
+      className="mt-0.5"
+      checked={checked}
       disabled={disabled}
-      aria-pressed={checked}
+      showCheckIcon
       aria-label={checked ? "Disable skill" : "Enable skill"}
-      onClick={() => onChange(!checked)}
-    >
-      <span
-        className={cn(
-          "absolute left-0 top-1 flex size-4 items-center justify-center rounded-full bg-white text-primary transition-transform",
-          checked ? "translate-x-5" : "translate-x-1",
-        )}
-      >
-        {checked && <Check className="size-3" />}
-      </span>
-    </button>
+      onCheckedChange={onChange}
+    />
   );
 }
 
