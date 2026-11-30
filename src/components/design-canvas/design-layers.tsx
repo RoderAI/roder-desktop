@@ -1,17 +1,11 @@
 import { Eye, EyeOff, Frame, ImageIcon, Lock, MessageSquare, Slash, Type, Unlock } from "lucide-react";
-import { memo, useState } from "react";
+import { useState } from "react";
+import { OWNER_HUES, STATUS_TONES } from "@/lib/status-tones";
 import { cn } from "@/lib/utils";
 import type { RoderDesignNode } from "@/types/roder";
-import {
-  firstMatchingLayerId,
-  layerNodeMatches,
-  matchingLayerIds,
-  normalizeLayerQuery,
-} from "./design-canvas-helpers";
+import { firstMatchingLayerId, layerNodeMatches, matchingLayerIds, normalizeLayerQuery } from "./design-canvas-helpers";
 
-export const DesignLayers = memo(DesignLayersImpl);
-
-function DesignLayersImpl({
+export function DesignLayers({
   nodes,
   onSelectNode,
   onUpdateNode,
@@ -53,7 +47,7 @@ function DesignLayersImpl({
             }
           }}
         />
-        {firstMatchId && <kbd className="rounded bg-muted px-1 text-[10px] text-muted-foreground">Enter</kbd>}
+        {firstMatchId && <kbd className="rounded bg-muted px-1 text-xs text-muted-foreground">Enter</kbd>}
         {query && (
           <button
             type="button"
@@ -141,10 +135,15 @@ function DesignLayerRow({
           )}
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
           {node.type === "component" && (
-            <span className="rounded bg-blue-500/10 px-1 text-[10px] font-semibold uppercase text-blue-600">Comp</span>
+            <span className={cn("rounded-md px-1 text-xs font-semibold uppercase", STATUS_TONES.info.pill)}>Comp</span>
           )}
           {node.type === "instance" && (
-            <span className="rounded bg-violet-500/10 px-1 text-[10px] font-semibold uppercase text-violet-600">
+            <span
+              className={cn(
+                "rounded-md px-1 text-xs font-semibold uppercase ring-1 ring-inset",
+                OWNER_HUES.violet.badge,
+              )}
+            >
               Inst
             </span>
           )}
@@ -209,4 +208,3 @@ function LayerIconButton({
     </button>
   );
 }
-

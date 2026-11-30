@@ -16,16 +16,13 @@ import {
   Type,
   Upload,
 } from "lucide-react";
-import { memo } from "react";
 import { Button } from "@/components/ui/button";
 import { currentPlatform, shortcutLabel } from "@/lib/platform-shortcuts";
 import { cn } from "@/lib/utils";
 import type { RoderDesignNode } from "@/types/roder";
 import type { DesignViewport, InsertKind } from "./design-canvas-types";
 
-export const DesignToolbar = memo(DesignToolbarImpl);
-
-function DesignToolbarImpl({
+export function DesignToolbar({
   canExport,
   drawKind,
   selectedNode,
@@ -81,7 +78,7 @@ function DesignToolbarImpl({
   const platform = currentPlatform();
   return (
     <>
-      <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-col items-center gap-1 rounded-2xl border border-border/80 bg-background/95 p-1.5 shadow-xl shadow-black/10 backdrop-blur">
+      <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-col items-center gap-1 rounded-2xl bg-background/95 p-1.5 shadow-xl shadow-black/10 ring-1 ring-border/70 backdrop-blur">
         <ToolbarButton active={drawKind === null} label="Select" shortcut="V" onClick={() => selectTool(null)}>
           <MousePointer2 className="size-5" />
         </ToolbarButton>
@@ -228,7 +225,7 @@ function DesignToolbarImpl({
           <MousePointer2 className="size-5" />
         </ToolbarButton>
       </div>
-      <div className="pointer-events-auto absolute bottom-4 right-4 z-20 flex items-center gap-2 rounded-xl border border-border/80 bg-background/95 p-2 shadow-xl shadow-black/10 backdrop-blur">
+      <div className="pointer-events-auto absolute bottom-4 right-4 z-20 flex items-center gap-2 rounded-xl bg-background/95 p-2 shadow-xl shadow-black/10 ring-1 ring-border/70 backdrop-blur">
         <Button
           variant="ghost"
           size="icon-xs"
@@ -310,11 +307,11 @@ function ToolbarButton({
       <button
         type="button"
         className={cn(
-          "grid size-10 place-items-center rounded-xl border text-foreground transition",
+          "grid size-10 place-items-center rounded-xl text-foreground transition",
           active
-            ? "border-border bg-muted text-foreground shadow-sm"
-            : "border-transparent bg-transparent hover:border-border/70 hover:bg-background hover:shadow-sm",
-          disabled && "cursor-not-allowed opacity-40 hover:border-transparent hover:bg-transparent hover:shadow-none",
+            ? "bg-muted text-foreground shadow-sm ring-1 ring-border/70"
+            : "bg-transparent hover:bg-background hover:shadow-sm hover:ring-1 hover:ring-border/70",
+          disabled && "cursor-not-allowed opacity-40 hover:bg-transparent hover:shadow-none hover:ring-0",
         )}
         aria-pressed={active}
         aria-label={label}
@@ -323,10 +320,12 @@ function ToolbarButton({
       >
         {children}
       </button>
-      <div className="pointer-events-none absolute left-[calc(100%+14px)] top-1/2 z-30 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-zinc-950 px-3 py-2 text-sm font-semibold text-white shadow-lg group-hover:flex group-focus-within:flex">
-        <span className="absolute -left-1 size-2 rotate-45 bg-zinc-950" />
+      <div className="pointer-events-none absolute left-[calc(100%+14px)] top-1/2 z-30 hidden -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-foreground px-3 py-2 text-sm font-semibold text-background shadow-lg group-hover:flex group-focus-within:flex">
+        <span className="absolute -left-1 size-2 rotate-45 bg-foreground" />
         <span>{label}</span>
-        {shortcut && <kbd className="rounded-md bg-white px-2 py-1 text-xs font-bold text-zinc-900">{shortcut}</kbd>}
+        {shortcut && (
+          <kbd className="rounded-md bg-background px-2 py-1 text-xs font-bold text-foreground">{shortcut}</kbd>
+        )}
       </div>
     </div>
   );
