@@ -244,7 +244,7 @@ export function ModelPicker({
   const selected =
     selectedAutoItem ?? (selectedModelItem ? { type: "model" as const, model: selectedModelItem } : null);
   // Efforts come from the selected model, as the engine advertises them. A model that takes none
-  // (for example claude-code haiku) shows no effort picker.
+  // (for example, a Claude model that advertises no effort levels) shows no effort picker.
   const reasoningChoices = reasoningEffortsFor(selectedModelItem);
   const shownReasoning = resolveReasoningEffort(selectedModelItem, selectedReasoning) ?? selectedReasoning;
   const showReasoningPicker = !selectedAutoItem && reasoningChoices.length > 0;

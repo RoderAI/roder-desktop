@@ -1084,7 +1084,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.3",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3521,8 +3521,8 @@ dependencies = [
 
 [[package]]
 name = "roder"
-version = "0.4.35"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+version = "0.4.36"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -3570,7 +3570,7 @@ dependencies = [
 [[package]]
 name = "roder-api"
 version = "0.5.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3587,7 +3587,7 @@ dependencies = [
 [[package]]
 name = "roder-api-transcript"
 version = "0.1.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "serde",
@@ -3597,8 +3597,8 @@ dependencies = [
 
 [[package]]
 name = "roder-app-server"
-version = "0.7.16"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+version = "0.7.17"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -3638,7 +3638,7 @@ dependencies = [
  "rustls-pemfile",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "tokio",
  "tokio-rustls",
@@ -3649,7 +3649,7 @@ dependencies = [
 [[package]]
 name = "roder-automations"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3666,7 +3666,7 @@ dependencies = [
 [[package]]
 name = "roder-code-index"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "ignore",
@@ -3674,14 +3674,14 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
 ]
 
 [[package]]
 name = "roder-codex-auth"
 version = "0.2.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3691,14 +3691,14 @@ dependencies = [
  "roder-api",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "urlencoding",
 ]
 
 [[package]]
 name = "roder-commands"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -3713,7 +3713,7 @@ dependencies = [
 [[package]]
 name = "roder-config"
 version = "0.5.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -3723,7 +3723,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "toml",
  "uuid",
@@ -3732,7 +3732,7 @@ dependencies = [
 [[package]]
 name = "roder-context"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3748,7 +3748,7 @@ dependencies = [
 [[package]]
 name = "roder-core"
 version = "0.6.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3785,7 +3785,7 @@ dependencies = [
 [[package]]
 name = "roder-dynamic-workflows"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3793,7 +3793,7 @@ dependencies = [
  "roder-api",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "tokio",
 ]
@@ -3801,7 +3801,7 @@ dependencies = [
 [[package]]
 name = "roder-edit-core"
 version = "0.2.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "memchr",
@@ -3814,7 +3814,7 @@ dependencies = [
 [[package]]
 name = "roder-evals"
 version = "0.4.4"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -3836,7 +3836,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-anthropic"
 version = "0.3.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3856,7 +3856,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-antigravity-backend"
 version = "0.1.6"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3867,7 +3867,7 @@ dependencies = [
  "roder-api",
  "semver",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tar",
  "tokio",
  "which 8.0.6",
@@ -3876,7 +3876,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-browser-use"
 version = "0.2.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3893,7 +3893,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-chrome"
 version = "0.3.5"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3914,7 +3914,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-claude-code"
 version = "0.4.7"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3930,8 +3930,8 @@ dependencies = [
 
 [[package]]
 name = "roder-ext-claude-code-backend"
-version = "0.1.4"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+version = "0.1.5"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3951,7 +3951,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-codex-backend"
 version = "0.3.6"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3964,7 +3964,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-cua"
 version = "0.2.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3974,7 +3974,7 @@ dependencies = [
  "roder-config",
  "semver",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tokio",
  "uuid",
 ]
@@ -3982,7 +3982,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-cursor"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4003,7 +4003,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-deepseek"
 version = "0.3.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4014,7 +4014,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-firecrawl-search"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4029,7 +4029,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-fireworks"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4041,7 +4041,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-fork-rift"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4055,7 +4055,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-gemini"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4072,7 +4072,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-git"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4086,7 +4086,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-github-review"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4103,7 +4103,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-google-embeddings"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4118,7 +4118,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-google-images"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4135,7 +4135,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-google-speech"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4152,7 +4152,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-honcho"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4162,7 +4162,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "tokio",
 ]
@@ -4170,7 +4170,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-hopper"
 version = "0.1.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4182,7 +4182,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-inference-router"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4195,7 +4195,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-jev"
 version = "0.6.4"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4214,7 +4214,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tokio",
  "tokio-tungstenite",
 ]
@@ -4222,7 +4222,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-jsonl-thread-store"
 version = "0.3.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4231,7 +4231,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "tokio",
  "uuid",
@@ -4240,7 +4240,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-kimi-code"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4258,7 +4258,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-knowledge-md"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4267,7 +4267,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "tokio",
  "uuid",
@@ -4276,7 +4276,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-mcp"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4292,7 +4292,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-memory"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4301,7 +4301,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "time",
  "tokio",
  "uuid",
@@ -4310,7 +4310,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-mysql-session"
 version = "0.5.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4328,7 +4328,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-notify-desktop"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4339,7 +4339,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-notify-terminal"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4351,7 +4351,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-openai-chat-completions"
 version = "0.5.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4369,7 +4369,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-openai-embeddings"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4384,7 +4384,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-openai-images"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4401,7 +4401,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-openai-responses"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4416,7 +4416,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tokio",
  "tokio-tungstenite",
 ]
@@ -4424,7 +4424,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-openai-speech"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4439,7 +4439,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-opencode"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4459,7 +4459,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-openrouter"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4471,7 +4471,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-parallel-search"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4486,7 +4486,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-perplexity-search"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4501,7 +4501,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-pi-backend"
 version = "0.1.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4519,7 +4519,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-plan-mode"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4533,7 +4533,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-postgres-session"
 version = "0.4.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4551,7 +4551,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-process-host"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4568,7 +4568,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-roder-cloud"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4586,7 +4586,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-blaxel"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4604,7 +4604,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-cloudflare"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4615,7 +4615,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-daytona"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4626,7 +4626,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-docker"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4639,7 +4639,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-e2b"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4650,7 +4650,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-hosted-common"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4665,7 +4665,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-modal"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4676,7 +4676,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-runloop"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4687,7 +4687,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-sprites"
 version = "0.4.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4708,7 +4708,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-unix-local"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4721,7 +4721,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-runner-vercel"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -4732,7 +4732,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-subagents"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4749,7 +4749,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-synthetic"
 version = "0.3.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4762,7 +4762,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-synthetic-search"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4777,7 +4777,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-task-ledger"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4791,7 +4791,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-task-process"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4807,7 +4807,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-tavily-search"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4822,7 +4822,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-verification"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4835,7 +4835,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-vertex"
 version = "0.4.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4856,7 +4856,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-web-search"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4874,7 +4874,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-webwright"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4890,7 +4890,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-xai"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4904,7 +4904,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-xiaomi-mimo"
 version = "0.3.3"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4922,7 +4922,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-zeroentropy-embeddings"
 version = "0.3.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4938,7 +4938,7 @@ dependencies = [
 [[package]]
 name = "roder-ext-zerolang"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4953,7 +4953,7 @@ dependencies = [
 [[package]]
 name = "roder-extension-host"
 version = "0.7.8"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5041,7 +5041,7 @@ dependencies = [
 [[package]]
 name = "roder-http-kit"
 version = "0.1.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -5057,7 +5057,7 @@ dependencies = [
 [[package]]
 name = "roder-protocol"
 version = "0.5.4"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -5071,7 +5071,7 @@ dependencies = [
 [[package]]
 name = "roder-roadmap"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5085,7 +5085,7 @@ dependencies = [
 [[package]]
 name = "roder-sandbox"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -5097,7 +5097,7 @@ dependencies = [
 [[package]]
 name = "roder-search"
 version = "0.1.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "ignore",
  "regex",
@@ -5108,7 +5108,7 @@ dependencies = [
 [[package]]
 name = "roder-skills"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "roder-api",
@@ -5122,7 +5122,7 @@ dependencies = [
 [[package]]
 name = "roder-supergrok-auth"
 version = "0.2.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -5132,7 +5132,7 @@ dependencies = [
  "roder-api",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tokio",
  "urlencoding",
 ]
@@ -5140,7 +5140,7 @@ dependencies = [
 [[package]]
 name = "roder-tasks"
 version = "0.3.1"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5154,7 +5154,7 @@ dependencies = [
 [[package]]
 name = "roder-theme"
 version = "0.1.2"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "ratatui",
  "thiserror 2.0.21",
@@ -5163,7 +5163,7 @@ dependencies = [
 [[package]]
 name = "roder-tools"
 version = "0.3.7"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5184,8 +5184,8 @@ dependencies = [
 
 [[package]]
 name = "roder-tui"
-version = "0.4.19"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+version = "0.4.20"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5207,7 +5207,7 @@ dependencies = [
  "roder-theme",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "similar",
  "time",
  "tokio",
@@ -5218,7 +5218,7 @@ dependencies = [
 [[package]]
 name = "roder-usage-analytics"
 version = "0.3.0"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5233,7 +5233,7 @@ dependencies = [
 [[package]]
 name = "roder-web-search"
 version = "0.1.4"
-source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.35#98d4b9acb677c60e987a22c86b6f1ed376d9be8f"
+source = "git+https://github.com/RoderAI/roder?tag=roder%2Fv0.4.36#2a0befd17550962529ec95a2bfb6084831c8eab6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5696,9 +5696,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -5891,7 +5891,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sha1",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sqlx-core",
  "thiserror 2.0.21",
  "time",
@@ -5924,7 +5924,7 @@ dependencies = [
  "rand 0.10.4",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "smallvec",
  "sqlx-core",
  "stringprep",
