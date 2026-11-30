@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type { RoderModel, RoderThread } from "../../src/types/roder";
+import { formatModelRef, inferUpstreamProvider, parseModelRef } from "../../src/lib/model-ref";
 import { isClaudeCliSignedIn, locateClaudeCli } from "../onboarding/claude-cli";
 import {
   normalizeExternalBackendModels,
@@ -1215,13 +1216,29 @@ export class AgentBackendsManager {
     provider: unknown,
     model: unknown,
   ): { backend: ExternalAgentBackendId; provider: string; model?: string } | null {
-    if (normalizeId(provider) !== backend) {
-      return null;
-    }
     const models = this.#slots[backend].models;
     const requestedModel = typeof model === "string" && model.trim() ? model.trim() : undefined;
-    const record = requestedModel
-      ? models.find((entry) => entry.id === requestedModel || entry.rawId === requestedModel)
+    const parsedRef = requestedModel ? parseModelRef(requestedModel) : null;
+    const effectiveModel = parsedRef && parsedRef.backend === backend ? parsedRef.modelId : requestedModel;
+    const normalizedProvider = normalizeId(provider);
+    if (
+      normalizedProvider !== backend &&
+      !(parsedRef && parsedRef.backend === backend) &&
+      !models.some((entry) => normalizeId(entry.modelProvider) === normalizedProvider)
+    ) {
+      return null;
+    }
+    const record = effectiveModel
+      ? models.find(
+          (entry) =>
+            entry.id === effectiveModel ||
+            entry.rawId === effectiveModel ||
+            entry.modelRef === requestedModel ||
+            (parsedRef !== null &&
+              parsedRef.backend === backend &&
+              normalizeId(entry.modelProvider) === normalizeId(parsedRef.provider) &&
+              (entry.rawId === parsedRef.modelId || entry.id === parsedRef.modelId)),
+        )
       : (models.find((entry) => entry.isDefault) ?? models[0]);
 
     if (record) {
@@ -1231,21 +1248,28 @@ export class AgentBackendsManager {
       return {
         backend,
         provider: record.modelProvider,
-        ...(requestedModel !== undefined ? { model: record.rawId ?? record.id } : {}),
+        ...(effectiveModel !== undefined ? { model: record.rawId ?? record.id } : {}),
       };
     }
 
     if (
       backend === "pi" &&
-      requestedModel &&
+      effectiveModel &&
       (models.length === 0 || models.some((entry) => entry.backend === backend))
     ) {
-      const slash = requestedModel.indexOf("/");
-      if (slash > 0 && slash < requestedModel.length - 1) {
+      if (parsedRef && parsedRef.backend === "pi") {
         return {
           backend,
-          provider: requestedModel.slice(0, slash),
-          model: requestedModel.slice(slash + 1),
+          provider: parsedRef.provider,
+          model: parsedRef.modelId,
+        };
+      }
+      const slash = effectiveModel.indexOf("/");
+      if (slash > 0 && slash < effectiveModel.length - 1) {
+        return {
+          backend,
+          provider: effectiveModel.slice(0, slash),
+          model: effectiveModel.slice(slash + 1),
         };
       }
     }
@@ -1254,16 +1278,31 @@ export class AgentBackendsManager {
   }
 
   #domainModels(backend: ExternalAgentBackendId): RoderModel[] {
-    return this.#slots[backend].models.map((model) => ({
-      id: model.id,
-      name: model.name || model.id,
-      description: model.description,
-      backend,
-      modelProvider: backend,
-      defaultReasoningEffort: model.defaultReasoningEffort || undefined,
-      reasoningEfforts: model.reasoningEfforts,
-      isDefault: Boolean(model.isDefault),
-    }));
+    return this.#slots[backend].models.map((model) => {
+      const upstreamProvider =
+        model.upstreamProvider?.trim() || inferUpstreamProvider(backend, model.modelProvider, model.id);
+      const rawId =
+        model.rawId?.trim() ||
+        (backend === "pi" && model.id.startsWith(`${upstreamProvider}/`)
+          ? model.id.slice(upstreamProvider.length + 1)
+          : model.id);
+      const modelRef =
+        model.modelRef?.trim() || formatModelRef({ backend, provider: upstreamProvider, modelId: rawId });
+      return {
+        id: model.id,
+        rawId,
+        name: model.name || model.id,
+        description: model.description,
+        backend,
+        modelProvider: backend,
+        upstreamProvider,
+        modelRef,
+        ...(model.contextWindow !== undefined ? { contextWindow: model.contextWindow } : {}),
+        defaultReasoningEffort: model.defaultReasoningEffort || undefined,
+        reasoningEfforts: model.reasoningEfforts,
+        isDefault: Boolean(model.isDefault),
+      };
+    });
   }
 
   #wireModels(backend: ExternalAgentBackendId): WireProviderModel[] {

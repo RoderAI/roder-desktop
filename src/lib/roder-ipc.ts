@@ -42,6 +42,8 @@ import type {
   FileSystemReadFileResult,
   AgentsListResult,
   HunkListResult,
+  HunkRollbackResult,
+  InferenceRoutingStatusResult,
   SubagentTraceReadResult,
   SubagentTracesListResult,
   HunkReadResult,
@@ -64,10 +66,19 @@ import type {
   SystemAppearance,
   TasksGetResult,
   TasksListResult,
+  ThreadCompactResult,
+  ThreadForkOptions,
+  ThreadForkResult,
+  ThreadGoalClearResult,
+  ThreadGoalSetParams,
+  ThreadGoalSetResult,
   TurnInputItem,
   VcsChangeArea,
   VcsChangesListResult,
   VcsChangesReadResult,
+  VcsOperationResult,
+  VcsSnapshot,
+  WorkflowsListResult,
   ModelSelectionMode,
   SpeechProviderDescriptor,
   SpeechTranscribeResult,
@@ -616,6 +627,29 @@ export const roderIpc = {
   ) => window.roderDesktop.request("desktop/thread/history/range", params) as Promise<IndexedTranscriptPage>,
   threadGoal: (threadId: string) =>
     window.roderDesktop.request("thread/goal/get", { threadId }) as Promise<ThreadGoalGetResult>,
+  setThreadGoal: (threadId: string, params: ThreadGoalSetParams) =>
+    window.roderDesktop.request("thread/goal/set", {
+      threadId,
+      ...(params.objective !== undefined ? { objective: params.objective } : {}),
+      ...(params.status !== undefined ? { status: params.status } : {}),
+      ...(params.tokenBudget !== undefined ? { tokenBudget: params.tokenBudget } : {}),
+    }) as Promise<ThreadGoalSetResult>,
+  clearThreadGoal: (threadId: string) =>
+    window.roderDesktop.request("thread/goal/clear", { threadId }) as Promise<ThreadGoalClearResult>,
+  compactThread: (threadId: string, turnId = "", preserveHint?: string) =>
+    window.roderDesktop.request("thread/compact", {
+      threadId,
+      turnId,
+      ...(preserveHint ? { preserveHint } : {}),
+    }) as Promise<ThreadCompactResult>,
+  forkThread: (threadId: string, options: ThreadForkOptions = {}) =>
+    window.roderDesktop.request("thread/fork", {
+      threadId,
+      name: options.name?.trim() || `fork-${Date.now().toString(36).slice(-4)}`,
+      ...(options.fromTurnId ? { fromTurnId: options.fromTurnId } : {}),
+      ...(options.provider ? { provider: options.provider } : {}),
+      ...(options.providerConfig ? { providerConfig: options.providerConfig } : {}),
+    }) as Promise<ThreadForkResult>,
   createGoal: (threadId: string, objective: string) =>
     window.roderDesktop.request("tools/call", {
       thread_id: threadId,
@@ -876,6 +910,12 @@ export const roderIpc = {
       offset: options.offset,
       limit: options.limit,
     }) as Promise<HunkReadResult>,
+  rollbackHunk: (threadId: string, hunkId: string, confirmed = true) =>
+    window.roderDesktop.request("hunk/rollback", {
+      threadId,
+      hunkId,
+      confirmed,
+    }) as Promise<HunkRollbackResult>,
   listWorkspaceChanges: (threadId: string, options: WorkspaceChangesListOptions = {}) =>
     window.roderDesktop.request("workspace/changes/list", {
       threadId,
@@ -904,6 +944,33 @@ export const roderIpc = {
       area: options.area,
       ignoreWhitespace: options.ignoreWhitespace,
     }) as Promise<VcsChangesReadResult>,
+  createVcsSnapshot: (
+    workspace: Pick<WorkspaceRoot, "id"> & { workspaceId: string },
+    message: string,
+    paths: string[] = [],
+  ) =>
+    window.roderDesktop.request("vcs/snapshot/create", {
+      workspaceId: workspace.workspaceId,
+      rootId: workspace.id,
+      message,
+      paths,
+    }) as Promise<VcsSnapshot>,
+  restoreVcsPaths: (workspace: Pick<WorkspaceRoot, "id"> & { workspaceId: string }, paths: string[]) =>
+    window.roderDesktop.request("vcs/restore", {
+      workspaceId: workspace.workspaceId,
+      rootId: workspace.id,
+      paths,
+    }) as Promise<VcsOperationResult>,
+  listWorkflows: (options: { threadId?: string; includeTerminal?: boolean } = {}) =>
+    window.roderDesktop.request("workflows/list", {
+      ...(options.threadId ? { threadId: options.threadId } : {}),
+      includeTerminal: options.includeTerminal ?? true,
+    }) as Promise<WorkflowsListResult>,
+  routingStatus: (threadId: string, turnId?: string) =>
+    window.roderDesktop.request("inference/routing/status", {
+      threadId,
+      ...(turnId ? { turnId } : {}),
+    }) as Promise<InferenceRoutingStatusResult>,
   threadState: () => window.roderDesktop.request("thread/state", {}) as Promise<ThreadStateResult>,
   resolveApproval: (params: { approvalId: string; approved: boolean }) =>
     window.roderDesktop.request("thread/resolve_approval", {

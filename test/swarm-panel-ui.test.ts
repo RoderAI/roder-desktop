@@ -959,3 +959,28 @@ test("SwarmIssuesTab renders Kanban board columns and firstLineTitle keeps title
     ),
   ).toBe("Implement backend-selector-into-model-picker request");
 });
+
+test("SwarmPanel syncs header status badge with active thread running state", () => {
+  const snapshot = makeEmptySnapshot();
+  const workingHtml = renderToStaticMarkup(
+    React.createElement(SwarmPanel, {
+      threadId: snapshot.threadId,
+      initialTab: "overview",
+      snapshotOverride: snapshot,
+      threadRunningOverride: true,
+    }),
+  );
+  expect(workingHtml).toContain("Working");
+  expect(workingHtml).not.toContain(">Idle<");
+
+  const idleHtml = renderToStaticMarkup(
+    React.createElement(SwarmPanel, {
+      threadId: snapshot.threadId,
+      initialTab: "overview",
+      snapshotOverride: snapshot,
+      threadRunningOverride: false,
+    }),
+  );
+  expect(idleHtml).toContain("Idle");
+  expect(idleHtml).not.toContain("Working");
+});

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { roderIpc } from "@/lib/roder-ipc";
+import { recordRoutingDecisionFromNotification } from "@/lib/routing-decisions";
 import { createForegroundSnapshot } from "@/lib/foreground-snapshot";
 import { useWindowForeground } from "@/hooks/use-window-foreground";
 import { activeTurnIdForThread, messagesFromThread, shouldShowThreadWorkingIndicator } from "@/lib/roder-thread";
@@ -146,6 +147,7 @@ function useRoderStoreBootstrap(): void {
           .catch(() => undefined);
         return;
       }
+      recordRoutingDecisionFromNotification(notification);
       applyNotification(notification);
     });
     const offMcpAuthRequested = window.roderDesktop.onMcpAuthRequested(mcpAuthRequested);

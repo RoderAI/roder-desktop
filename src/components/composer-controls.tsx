@@ -15,6 +15,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type {
+  AgentBackendId,
   DesktopAttachment,
   InferenceRoutingOptionDescriptor,
   ModelSelectionMode,
@@ -36,7 +37,8 @@ import { Button } from "@/components/ui/button";
 import { ProviderLogo } from "@/components/provider-logo";
 import { modelLogoProvider } from "@/lib/model-logo-provider";
 import { backendDisplayName } from "@/components/agent-backend-picker";
-import { reasoningEffortsFor, resolveReasoningEffort } from "@/lib/roder-models";
+import { formatModelRef } from "@/lib/model-ref";
+import { reasoningEffortsFor, resolveReasoningEffort, visibleModelsFor } from "@/lib/roder-models";
 import {
   buildModelPickerGroups,
   chooseModelPickerItem,
@@ -186,6 +188,10 @@ export function ModelPicker({
   const [open, setOpen] = useState(false);
   const providers = useRoderStore((state) => state.providers);
   const activeBackend = useRoderStore((state) => state.activeBackend) ?? "roder";
+  const agentBackends = useRoderStore((state) => state.agentBackends);
+  const storeModels = useRoderStore((state) => state.models);
+  const hiddenModelIds = useRoderStore((state) => state.hiddenModelIds);
+  const selectAgentBackend = useRoderStore((state) => state.selectAgentBackend);
   const navigate = useNavigate();
   const visibleModels: RoderModel[] = models.length > 0 ? models : [];
   const effectiveProviders =
@@ -199,7 +205,20 @@ export function ModelPicker({
             authenticated: true,
           },
         ];
-  const groups = buildModelPickerGroups(visibleModels, effectiveProviders, routingOptions);
+  const roderCatalogModels = Array.isArray(storeModels) ? visibleModelsFor(storeModels, hiddenModelIds ?? []) : [];
+  const groups = buildModelPickerGroups(
+    visibleModels,
+    effectiveProviders,
+    routingOptions,
+    agentBackends
+      ? {
+          activeBackend,
+          agentBackends,
+          roderModels: roderCatalogModels,
+          roderProviders: providers,
+        }
+      : undefined,
+  );
   const catalogModels = groups.flatMap((group) =>
     group.items.flatMap((item) => (item.type === "auto" ? [] : [item.model])),
   );
@@ -249,6 +268,14 @@ export function ModelPicker({
             chooseModelPickerItem(item, {
               onChange,
               onAutoChange,
+              onCrossBackendChange: (targetBackend: AgentBackendId, model: string, provider?: string) => {
+                void (async () => {
+                  if (selectAgentBackend && targetBackend !== activeBackend) {
+                    await selectAgentBackend(targetBackend);
+                  }
+                  onChange(model, provider);
+                })();
+              },
               onProviderSetup: (provider) => {
                 setOpen(false);
                 void navigate({
@@ -306,13 +333,22 @@ export function ModelPicker({
                           className={cn(dropdownMenuItemClassName, "h-9 data-[selected]:font-medium")}
                         >
                           {item.type !== "auto" ? (
-                            <ProviderLogo provider={modelLogoProvider(item.model)} />
+                            <ProviderLogo
+                              provider={modelLogoProvider({
+                                ...item.model,
+                                modelProvider: item.model.upstreamProvider || item.model.modelProvider,
+                              })}
+                            />
                           ) : (
                             <Sparkles className="size-4 shrink-0 text-muted-foreground" />
                           )}
                           <span className="min-w-0 flex-1 truncate text-foreground">{modelPickerItemName(item)}</span>
                           {item.type === "setup" ? (
                             <span className="shrink-0 text-sm text-muted-foreground">Set up {item.providerLabel}</span>
+                          ) : item.type === "model" && item.targetBackend ? (
+                            <span className="shrink-0 rounded-md bg-muted/50 px-1.5 py-0.5 text-xs text-muted-foreground">
+                              {backendDisplayName(item.targetBackend)}
+                            </span>
                           ) : null}
                           <Combobox.ItemIndicator
                             keepMounted
@@ -370,14 +406,21 @@ function modelPickerLabel(item: ModelPickerItem | null): string {
 }
 
 function modelPickerItemValue(item: ModelPickerItem): string {
-  return item.type === "auto" ? `auto:${item.option.id}` : `${item.type}:${item.model.modelProvider}:${item.model.id}`;
+  if (item.type === "auto") {
+    return `auto:${item.option.id}`;
+  }
+  if (item.type === "model" && item.targetBackend) {
+    return `${item.type}:${item.targetBackend}:${item.model.modelProvider}:${item.model.id}`;
+  }
+  return `${item.type}:${item.model.modelProvider}:${item.model.id}`;
 }
 
 function modelPickerItemSearchText(item: ModelPickerItem): string {
   if (item.type === "auto") {
     return `${item.option.label} ${item.option.id} ${item.option.routerId} auto`;
   }
-  return `${item.model.displayName ?? ""} ${item.model.name} ${item.model.id} ${item.model.modelProvider} ${item.type === "setup" ? item.providerLabel : ""}`;
+  const canonicalRef = item.model.modelRef || formatModelRef(item.model);
+  return `${item.model.displayName ?? ""} ${item.model.name} ${item.model.id} ${item.model.modelProvider} ${item.model.upstreamProvider ?? ""} ${item.model.backend ?? ""} ${canonicalRef} ${item.type === "setup" ? item.providerLabel : ""}`;
 }
 
 function modelName(model: RoderModel): string {

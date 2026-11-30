@@ -113,12 +113,12 @@ export function visibleModelsFor(models: RoderModel[], hiddenIds: string[]): Rod
   return models.filter((model) => visibleIds.has(modelKey(model)));
 }
 
-export function groupModelsByProvider<T extends Pick<RoderModel, "modelProvider">>(
+export function groupModelsByProvider<T extends Pick<RoderModel, "modelProvider" | "upstreamProvider">>(
   models: T[],
 ): Array<{ provider: string; models: T[] }> {
   const groups = new Map<string, T[]>();
   for (const model of models) {
-    const provider = model.modelProvider || "roder";
+    const provider = model.upstreamProvider || model.modelProvider || "roder";
     groups.set(provider, [...(groups.get(provider) ?? []), model]);
   }
   return [...groups.entries()].map(([provider, groupModels]) => ({ provider, models: groupModels }));
@@ -128,8 +128,27 @@ export function providerName(provider: string): string {
   if (!provider) {
     return "Roder";
   }
-  if (provider.toLowerCase() === "openai") {
+  const lower = provider.toLowerCase();
+  if (lower === "openai") {
     return "OpenAI";
+  }
+  if (lower === "openrouter") {
+    return "OpenRouter";
+  }
+  if (lower === "opencode") {
+    return "OpenCode";
+  }
+  if (lower === "google") {
+    return "Google";
+  }
+  if (lower === "anthropic") {
+    return "Anthropic";
+  }
+  if (lower === "claude-code") {
+    return "Claude Code";
+  }
+  if (lower === "antigravity") {
+    return "Antigravity";
   }
   return provider.slice(0, 1).toUpperCase() + provider.slice(1);
 }

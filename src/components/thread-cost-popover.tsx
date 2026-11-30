@@ -1,17 +1,112 @@
 import { Popover } from "@base-ui/react/popover";
-import { RefreshCw } from "lucide-react";
+import { Minimize2, RefreshCw, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useMountEffect } from "@/hooks/use-mount-effect";
-import { roderIpc } from "@/lib/roder-ipc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useMountEffect } from "@/hooks/use-mount-effect";
+import { errorMessage } from "@/lib/error-message";
+import { roderIpc } from "@/lib/roder-ipc";
+import { recordRoutingDecision, useLatestRoutingDecision } from "@/lib/routing-decisions";
 import { createThreadAccountingRefreshScheduler, shouldRefreshThreadAccounting } from "@/lib/thread-accounting-refresh";
 import { formatEstimatedCost, openRouterPricing, type TokenCostCategory } from "@/lib/thread-cost";
 import { estimateThreadTreeCost, loadThreadCostTree } from "@/lib/thread-cost-tree";
+import { cn } from "@/lib/utils";
 import { useRoderStore } from "@/stores/roder-store";
+import type { InferenceRoutingDecisionEvent, ProviderDescriptor, RoderModel, RoderThread } from "@/types/roder";
 
 type AccountingEstimate = ReturnType<typeof estimateThreadTreeCost>;
-type AccountingStatus = "loading" | "ready" | "error";
+type AccountingStatus = "idle" | "loading" | "ready" | "error";
+type CompactFeedback = { tone: "success" | "warning" | "error"; message: string };
+
+export function formatCompactTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const value = (tokens / 1_000_000).toFixed(1).replace(/\.0$/, "");
+    return `${value}M`;
+  }
+  if (tokens >= 1_000) {
+    const value = (tokens / 1_000).toFixed(1).replace(/\.0$/, "");
+    return `${value}k`;
+  }
+  return Math.max(0, Math.round(tokens)).toLocaleString();
+}
+
+export function resolveThreadLiveTokens(thread: RoderThread | undefined): number {
+  if (!thread) return 0;
+  const threadUsage = thread.usage;
+  if (threadUsage) {
+    const total = threadUsage.total_tokens || threadUsage.prompt_tokens + threadUsage.completion_tokens;
+    if (total > 0) return total;
+  }
+  const latestTurnUsage = thread.turns?.findLast((turn) => Boolean(turn.usage))?.usage;
+  if (latestTurnUsage) {
+    return latestTurnUsage.total_tokens || latestTurnUsage.prompt_tokens + latestTurnUsage.completion_tokens;
+  }
+  return 0;
+}
+
+export function resolveModelContextWindow(
+  thread: Pick<RoderThread, "model" | "modelProvider"> | undefined,
+  providers: ProviderDescriptor[] = [],
+  models: RoderModel[] = [],
+): number | null {
+  if (!thread?.model) return null;
+  const targetModel = thread.model;
+  const targetProvider = (thread.modelProvider || "").toLowerCase();
+
+  for (const provider of providers) {
+    if (targetProvider && provider.id.toLowerCase() !== targetProvider) continue;
+    const match = provider.models?.find((candidate) => candidate.id === targetModel);
+    if (typeof match?.contextWindow === "number" && match.contextWindow > 0) {
+      return match.contextWindow;
+    }
+  }
+
+  for (const provider of providers) {
+    const match = provider.models?.find((candidate) => candidate.id === targetModel);
+    if (typeof match?.contextWindow === "number" && match.contextWindow > 0) {
+      return match.contextWindow;
+    }
+  }
+
+  const catalogMatch =
+    models.find((model) => model.id === targetModel && model.modelProvider.toLowerCase() === targetProvider) ??
+    models.find((model) => model.id === targetModel);
+  if (typeof catalogMatch?.contextWindow === "number" && catalogMatch.contextWindow > 0) {
+    return catalogMatch.contextWindow;
+  }
+  return null;
+}
+
+export function formatContextTriggerLabel({
+  liveTokens,
+  contextWindow,
+  isRunning,
+  hasLoadedCost,
+  estimatedCost,
+  partial,
+}: {
+  liveTokens: number;
+  contextWindow: number | null;
+  isRunning: boolean;
+  hasLoadedCost: boolean;
+  estimatedCost: number | null;
+  partial: boolean;
+}): string {
+  if (liveTokens > 0 && contextWindow && contextWindow > 0) {
+    const percent = Math.min(100, Math.round((liveTokens / contextWindow) * 100));
+    return `${formatCompactTokenCount(liveTokens)} / ${formatCompactTokenCount(contextWindow)} (${percent}%)`;
+  }
+  if (liveTokens > 0) {
+    return `${formatCompactTokenCount(liveTokens)} tokens`;
+  }
+  if (isRunning) {
+    return "Running...";
+  }
+  if (hasLoadedCost && estimatedCost !== null) {
+    return `~${formatEstimatedCost(estimatedCost)}${partial ? " · Partial estimate" : ""}`;
+  }
+  return "Usage";
+}
 
 function TokenCategories({ categories }: { categories: TokenCostCategory[] }) {
   return (
@@ -55,6 +150,13 @@ export function ThreadAccountingSummary({
   refreshing = false,
   scanLimited = false,
   scanAtMaximum = false,
+  liveTokens = 0,
+  contextWindow = null,
+  routingDecision = null,
+  threadBusy = false,
+  compacting = false,
+  compactFeedback = null,
+  onCompact,
 }: {
   threadId: string;
   estimate: AccountingEstimate;
@@ -66,6 +168,13 @@ export function ThreadAccountingSummary({
   refreshing?: boolean;
   scanLimited?: boolean;
   scanAtMaximum?: boolean;
+  liveTokens?: number;
+  contextWindow?: number | null;
+  routingDecision?: InferenceRoutingDecisionEvent | null;
+  threadBusy?: boolean;
+  compacting?: boolean;
+  compactFeedback?: CompactFeedback | null;
+  onCompact?: () => void;
 }): React.JSX.Element {
   const ownThread = estimate.threads.find((thread) => thread.id === threadId);
   const subagents = estimate.threads.filter((thread) => thread.id !== threadId);
@@ -77,21 +186,68 @@ export function ThreadAccountingSummary({
       ? estimate.threads.map((thread) => ({ id: thread.id, cost: thread.total }))
       : estimate.models.map((model) => ({ id: model.group, cost: model.cost }));
   const unavailable = status === "error";
-  const totalLabel =
-    status === "loading" ? "Loading..." : unavailable ? "Unavailable" : formatEstimatedCost(estimate.total);
+  const loading = status === "loading" || status === "idle";
+  const totalLabel = loading ? "Loading..." : unavailable ? "Unavailable" : formatEstimatedCost(estimate.total);
   const sourceLabels = {
     analytics: "Model analytics",
     trace: "Trace only",
     unavailable: "No model attribution",
   };
+  const meterTokens = liveTokens > 0 ? liveTokens : ownThread?.usageAvailable ? ownThread.usage.totalTokens : 0;
+  const contextPercent =
+    contextWindow && contextWindow > 0 ? Math.min(100, Math.round((meterTokens / contextWindow) * 100)) : null;
+  const meterBarColor =
+    contextPercent !== null && contextPercent >= 90
+      ? "bg-rose-500"
+      : contextPercent !== null && contextPercent >= 75
+        ? "bg-amber-500"
+        : "bg-primary";
 
   return (
     <>
       <div className="space-y-4 p-4">
+        {contextWindow && contextWindow > 0 ? (
+          <div className="space-y-2 rounded-lg bg-muted/30 p-3">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="font-medium text-foreground">Context window</span>
+              <span className="tabular-nums text-muted-foreground">
+                {meterTokens.toLocaleString()} / {contextWindow.toLocaleString()} ({contextPercent ?? 0}%)
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Context window usage"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={contextPercent ?? 0}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
+            >
+              <div
+                className={cn("h-full rounded-full transition-[width] duration-200", meterBarColor)}
+                style={{ width: `${contextPercent ?? 0}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {routingDecision ? (
+          <div className="flex items-start gap-2 rounded-lg bg-muted/30 p-3 text-sm">
+            <Sparkles className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium text-foreground">
+                Auto-routed to {routingDecision.selectedSelection.provider}/{routingDecision.selectedSelection.model}
+              </p>
+              {routingDecision.decision.reason ? (
+                <p className="mt-0.5 font-normal text-muted-foreground">{routingDecision.decision.reason}</p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         <div className="space-y-2">
           <p className="text-sm font-normal text-muted-foreground">Recorded tokens</p>
           <p className="font-semibold tabular-nums text-foreground">
-            {status === "loading"
+            {loading
               ? "Loading..."
               : unavailable
                 ? "Unavailable"
@@ -208,11 +364,7 @@ export function ThreadAccountingSummary({
             ))}
             {!estimate.threads.length ? (
               <p className="font-normal text-muted-foreground">
-                {status === "loading"
-                  ? "Loading usage..."
-                  : unavailable
-                    ? "Usage unavailable."
-                    : "No recorded token usage yet."}
+                {loading ? "Loading usage..." : unavailable ? "Usage unavailable." : "No recorded token usage yet."}
               </p>
             ) : null}
           </TabsContent>
@@ -245,11 +397,7 @@ export function ThreadAccountingSummary({
               ))
             ) : (
               <p className="font-normal text-muted-foreground">
-                {status === "loading"
-                  ? "Loading usage..."
-                  : unavailable
-                    ? "Usage unavailable."
-                    : "No model-attributed usage yet."}
+                {loading ? "Loading usage..." : unavailable ? "Usage unavailable." : "No model-attributed usage yet."}
               </p>
             )}
           </TabsContent>
@@ -264,6 +412,21 @@ export function ThreadAccountingSummary({
               Refresh
             </Button>
           </div>
+        ) : null}
+        {compactFeedback ? (
+          <p
+            role={compactFeedback.tone === "error" ? "alert" : "status"}
+            className={cn(
+              "rounded-md px-2.5 py-1.5 text-sm font-medium",
+              compactFeedback.tone === "error"
+                ? "bg-destructive/10 text-destructive"
+                : compactFeedback.tone === "warning"
+                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                  : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+            )}
+          >
+            {compactFeedback.message}
+          </p>
         ) : null}
         <div className="space-y-1">
           <p>Recorded totals update after turns finish, not live while a turn runs.</p>
@@ -287,6 +450,19 @@ export function ThreadAccountingSummary({
           </details>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
+          {onCompact ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-md"
+              onClick={onCompact}
+              disabled={compacting || threadBusy}
+              title={threadBusy ? "Wait for the active turn to finish before compacting" : "Compact thread context"}
+            >
+              <Minimize2 className="size-3.5" />
+              {compacting ? "Compacting..." : "Compact context"}
+            </Button>
+          ) : null}
           {!unavailable ? (
             <Button variant="outline" size="sm" className="rounded-md" onClick={onRefresh} disabled={refreshing}>
               <RefreshCw className="size-3.5" />
@@ -316,9 +492,18 @@ export function ThreadAccountingSummary({
 }
 
 export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX.Element {
+  const thread = useRoderStore(
+    (state) => state.threadDetails?.[threadId] ?? state.threads?.find((candidate) => candidate.id === threadId),
+  );
+  const providers = useRoderStore((state) => state.providers);
+  const models = useRoderStore((state) => state.models);
+  const routingDecision = useLatestRoutingDecision(threadId);
   const [tree, setTree] = useState<Awaited<ReturnType<typeof loadThreadCostTree>>>({ threads: [], incomplete: false });
-  const [status, setStatus] = useState<AccountingStatus>("loading");
+  const [status, setStatus] = useState<AccountingStatus>("idle");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [compactFeedback, setCompactFeedback] = useState<CompactFeedback | null>(null);
+  const openRef = useRef(false);
   const requestVersion = useRef(0);
   const refreshing = useRef(false);
   const refreshAgain = useRef(false);
@@ -328,12 +513,23 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
   const [scanLimits, setScanLimits] = useState({ maxTracePages: 256, maxThreads: 200 });
   const scanBudget = useRef(scanLimits);
   const [tab, setTab] = useState("thread");
+
   const estimate = estimateThreadTreeCost(tree);
   const partial = estimate.partial;
   const scanLimited = estimate.skippedTurns > 0 || estimate.threads.length >= scanLimits.maxThreads;
   const scanAtMaximum = scanLimits.maxTracePages >= 8192 && scanLimits.maxThreads >= 2000;
-  const totalLabel =
-    status === "loading" ? "Loading..." : status === "error" ? "Unavailable" : formatEstimatedCost(estimate.total);
+  const liveTokens = resolveThreadLiveTokens(thread);
+  const contextWindow = resolveModelContextWindow(thread, providers ?? [], models ?? []);
+  const isRunning = thread?.status?.type === "running";
+  const latestTurnId = thread?.turns?.at(-1)?.id ?? thread?.status?.activeTurnId ?? "";
+  const triggerLabel = formatContextTriggerLabel({
+    liveTokens,
+    contextWindow,
+    isRunning,
+    hasLoadedCost: status === "ready",
+    estimatedCost: estimate.total,
+    partial,
+  });
 
   async function refresh() {
     if (!mounted.current) return;
@@ -343,6 +539,7 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
     }
     refreshing.current = true;
     setIsRefreshing(true);
+    setStatus((current) => (current === "idle" ? "loading" : current));
     const version = ++requestVersion.current;
     try {
       const result = await loadThreadCostTree(
@@ -352,7 +549,7 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
         scanBudget.current,
       );
       if (mounted.current && version === requestVersion.current) {
-        trackedIds.current = new Set([threadId, ...result.threads.map((thread) => thread.id)]);
+        trackedIds.current = new Set([threadId, ...result.threads.map((item) => item.id)]);
         setTree(result);
         setStatus("ready");
       }
@@ -361,22 +558,66 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
     }
     refreshing.current = false;
     if (mounted.current) setIsRefreshing(false);
-    if (refreshAgain.current && mounted.current) {
+    if (refreshAgain.current && mounted.current && openRef.current) {
       refreshAgain.current = false;
       void refresh();
+    }
+  }
+
+  async function handleCompact() {
+    if (compacting || isRunning) return;
+    setCompacting(true);
+    setCompactFeedback(null);
+    try {
+      const result = await roderIpc.compactThread(threadId, latestTurnId);
+      if (!mounted.current) return;
+      if (result.compacted) {
+        setCompactFeedback({
+          tone: "success",
+          message: `Compacted context (${result.estimatedTokensBefore.toLocaleString()} -> ${result.estimatedTokensAfter.toLocaleString()} tokens).`,
+        });
+        void refresh();
+      } else {
+        setCompactFeedback({
+          tone: "warning",
+          message: result.reason || "Context compaction was skipped.",
+        });
+      }
+    } catch (error) {
+      if (mounted.current) {
+        setCompactFeedback({
+          tone: "error",
+          message: errorMessage(error),
+        });
+      }
+    } finally {
+      if (mounted.current) setCompacting(false);
     }
   }
 
   useMountEffect(() => {
     mounted.current = true;
     trackedIds.current = new Set([threadId]);
-    void refresh();
-    const scheduler = createThreadAccountingRefreshScheduler(() => void refresh());
-    const unsubscribe = window.roderDesktop.onNotification((notification) => {
-      if (trackedIds.current && shouldRefreshThreadAccounting(notification, trackedIds.current)) scheduler.schedule();
+    const scheduler = createThreadAccountingRefreshScheduler(() => {
+      if (openRef.current) {
+        void refresh();
+      }
     });
+    const unsubscribe =
+      typeof window !== "undefined" && window.roderDesktop?.onNotification
+        ? window.roderDesktop.onNotification((notification) => {
+            if (
+              openRef.current &&
+              trackedIds.current &&
+              shouldRefreshThreadAccounting(notification, trackedIds.current)
+            ) {
+              scheduler.schedule();
+            }
+          })
+        : () => undefined;
     return () => {
       mounted.current = false;
+      openRef.current = false;
       requestVersion.current++;
       scheduler.dispose();
       unsubscribe();
@@ -386,18 +627,27 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
   return (
     <Popover.Root
       onOpenChange={(open) => {
-        if (open) void refresh();
+        openRef.current = open;
+        if (open) {
+          void refresh();
+          if (!routingDecision && typeof window !== "undefined" && typeof window.roderDesktop?.request === "function") {
+            void roderIpc
+              .routingStatus(threadId)
+              .then((result) => {
+                if (result?.latestDecision) {
+                  recordRoutingDecision(result.latestDecision);
+                }
+              })
+              .catch(() => undefined);
+          }
+        }
       }}
     >
       <Popover.Trigger
         className="no-drag rounded-md px-2 py-1 text-sm font-medium tabular-nums text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`Recorded thread usage and estimated cost: ${totalLabel}${partial ? ", partial estimate" : ""}`}
+        aria-label={`Thread usage and context: ${triggerLabel}`}
       >
-        {status === "error" || (status === "ready" && estimate.total === null)
-          ? "Cost unavailable"
-          : status === "loading"
-            ? totalLabel
-            : `~${totalLabel}${partial ? " · Partial estimate" : ""}`}
+        {triggerLabel}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="end" sideOffset={10} className="no-drag z-[110]">
@@ -423,6 +673,13 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
               refreshing={isRefreshing}
               scanLimited={scanLimited}
               scanAtMaximum={scanAtMaximum}
+              liveTokens={liveTokens}
+              contextWindow={contextWindow}
+              routingDecision={routingDecision}
+              threadBusy={isRunning}
+              compacting={compacting}
+              compactFeedback={compactFeedback}
+              onCompact={() => void handleCompact()}
             />
           </Popover.Popup>
         </Popover.Positioner>

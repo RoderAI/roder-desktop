@@ -1,13 +1,42 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { ThreadAccountingSummary } from "../src/components/thread-cost-popover";
+import {
+  ThreadAccountingSummary,
+  ThreadCostPopover,
+  formatContextTriggerLabel,
+  resolveModelContextWindow,
+} from "../src/components/thread-cost-popover";
+import {
+  clearRoutingDecisions,
+  getLatestRoutingDecision,
+  recordRoutingDecisionFromNotification,
+} from "../src/lib/routing-decisions";
 import { openRouterPricing, type PricingSnapshot } from "../src/lib/thread-cost";
-import { estimateThreadTreeCost } from "../src/lib/thread-cost-tree";
+import { estimateThreadTreeCost, loadThreadCostTree } from "../src/lib/thread-cost-tree";
+import type { ProviderDescriptor, RoderModel, RoderThread } from "../src/types/roder";
+
+const mockStoreState = vi.hoisted(() => ({
+  subagentTracesByThread: {} as Record<string, unknown[]>,
+  threadDetails: {} as Record<string, RoderThread>,
+  threads: [] as RoderThread[],
+  providers: [] as ProviderDescriptor[],
+  models: [] as RoderModel[],
+}));
 
 vi.mock("../src/stores/roder-store", () => ({
-  useRoderStore: { getState: () => ({ subagentTracesByThread: {} }) },
+  useRoderStore: Object.assign((selector: (state: typeof mockStoreState) => unknown) => selector(mockStoreState), {
+    getState: () => mockStoreState,
+  }),
 }));
+
+vi.mock("../src/lib/thread-cost-tree", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/thread-cost-tree")>();
+  return {
+    ...actual,
+    loadThreadCostTree: vi.fn<typeof actual.loadThreadCostTree>(actual.loadThreadCostTree),
+  };
+});
 
 const pricing: PricingSnapshot = {
   source: "test",
@@ -302,4 +331,109 @@ test("loading an empty snapshot shows loading rather than an authoritative token
   expect(content).toContain("Recorded tokens Loading...");
   expect(content).not.toContain("0 input");
   expect(content).not.toContain("Recorded tokens 0");
+});
+
+test("ThreadCostPopover defers loadThreadCostTree while closed and renders live tokens / contextWindow on trigger", () => {
+  vi.mocked(loadThreadCostTree).mockClear();
+  mockStoreState.providers = [
+    {
+      id: "openai",
+      name: "OpenAI",
+      authenticated: true,
+      models: [{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol", contextWindow: 200_000 }],
+    },
+  ];
+  mockStoreState.threadDetails = {
+    "thread-live": {
+      id: "thread-live",
+      preview: "Live thread",
+      modelProvider: "openai",
+      model: "gpt-6.2-sol",
+      createdAt: 1,
+      updatedAt: 2,
+      cwd: "/repo",
+      status: { type: "running", activeTurnId: "turn-1", activeFlags: [] },
+      usage: { prompt_tokens: 45_000, completion_tokens: 5_000, total_tokens: 50_000 },
+    },
+    "thread-starting": {
+      id: "thread-starting",
+      preview: "Starting thread",
+      modelProvider: "openai",
+      model: "gpt-6.2-sol",
+      createdAt: 1,
+      updatedAt: 2,
+      cwd: "/repo",
+      status: { type: "running", activeTurnId: "turn-1", activeFlags: [] },
+      usage: null,
+    },
+  };
+
+  const liveHtml = renderToStaticMarkup(React.createElement(ThreadCostPopover, { threadId: "thread-live" }));
+  expect(liveHtml).toContain("50k / 200k (25%)");
+  expect(liveHtml).not.toContain("Cost unavailable");
+
+  const startingHtml = renderToStaticMarkup(React.createElement(ThreadCostPopover, { threadId: "thread-starting" }));
+  expect(startingHtml).toContain("Running...");
+  expect(startingHtml).not.toContain("Cost unavailable");
+
+  // Crucial: loadThreadCostTree must NOT run while popover is closed.
+  expect(loadThreadCostTree).not.toHaveBeenCalled();
+
+  expect(
+    resolveModelContextWindow({ model: "gpt-6.2-sol", modelProvider: "openai" }, mockStoreState.providers, []),
+  ).toBe(200_000);
+  expect(
+    formatContextTriggerLabel({
+      liveTokens: 0,
+      contextWindow: 200_000,
+      isRunning: false,
+      hasLoadedCost: false,
+      estimatedCost: null,
+      partial: false,
+    }),
+  ).toBe("Usage");
+});
+
+test("ThreadAccountingSummary renders context progress bar, resolved Auto-routing model, and Compact context action", () => {
+  clearRoutingDecisions();
+  const recorded = recordRoutingDecisionFromNotification({
+    method: "inference/routing/decision",
+    params: {
+      threadId: "root",
+      turnId: "turn-1",
+      defaultSelection: { provider: "codex", model: "gpt-6-sol" },
+      selectedSelection: { provider: "codex", model: "gpt-6-luna" },
+      decision: {
+        routerId: "local",
+        outcome: "selected",
+        reason: "Fast coding tier matched",
+      },
+      timestamp: "2026-06-06T12:00:00Z",
+    },
+  });
+  expect(recorded).toBe(true);
+  const decision = getLatestRoutingDecision("root");
+  expect(decision).not.toBeNull();
+
+  const html = render({
+    liveTokens: 80_000,
+    contextWindow: 200_000,
+    routingDecision: decision,
+    onCompact: () => undefined,
+    compactFeedback: { tone: "success", message: "Compacted context (80,000 -> 18,000 tokens)." },
+  });
+  const content = text(html);
+  expect(html).toContain('role="progressbar"');
+  expect(html).toContain('aria-valuenow="40"');
+  expect(content).toContain("Context window 80,000 / 200,000 (40%)");
+  expect(content).toContain("Auto-routed to codex/gpt-6-luna");
+  expect(content).toContain("Fast coding tier matched");
+  expect(content).toContain("Compact context");
+  expect(content).toContain("Compacted context (80,000 -&gt; 18,000 tokens).");
+
+  const busyHtml = render({
+    threadBusy: true,
+    onCompact: () => undefined,
+  });
+  expect(busyHtml).toMatch(/<button[^>]*disabled=""[^>]*>.*?Compact context<\/button>/);
 });
