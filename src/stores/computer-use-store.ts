@@ -31,6 +31,11 @@ export type ComputerUsePolicy = {
 };
 
 type ComputerUseStore = ComputerUsePolicy & {
+  // Whether the user has explicitly turned the Google Chrome integration on.
+  // roder's `chrome/status` reports `enabled: true` by default even when the
+  // extension was never paired, so the desktop keeps its own intent flag.
+  chromeEnabled: boolean;
+  setChromeEnabled: (enabled: boolean) => void;
   setPermission: (key: ComputerUsePermissionKey, value: ComputerUsePermission) => void;
   addDomain: (list: ComputerUseDomainList, domain: string) => void;
   removeDomain: (list: ComputerUseDomainList, domain: string) => void;
@@ -63,6 +68,8 @@ export const useComputerUseStore = create<ComputerUseStore>()(
   persist(
     (set) => ({
       ...defaultComputerUsePolicy,
+      chromeEnabled: false,
+      setChromeEnabled: (enabled) => set({ chromeEnabled: enabled }),
       setPermission: (key, value) => set((state) => ({ permissions: { ...state.permissions, [key]: value } })),
       addDomain: (list, domain) =>
         set((state) => {
@@ -85,6 +92,7 @@ export const useComputerUseStore = create<ComputerUseStore>()(
       name: "computer-use-store",
       version: 1,
       partialize: (state) => ({
+        chromeEnabled: state.chromeEnabled,
         permissions: state.permissions,
         blockedDomains: state.blockedDomains,
         allowedDomains: state.allowedDomains,
@@ -94,10 +102,11 @@ export const useComputerUseStore = create<ComputerUseStore>()(
         allowedUploadDomains: state.allowedUploadDomains,
       }),
       merge: (persisted, current) => {
-        const value = persisted as Partial<ComputerUsePolicy> | undefined;
+        const value = persisted as (Partial<ComputerUsePolicy> & { chromeEnabled?: boolean }) | undefined;
         return {
           ...current,
           ...value,
+          chromeEnabled: value?.chromeEnabled === true,
           permissions: { ...current.permissions, ...value?.permissions },
         };
       },
