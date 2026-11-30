@@ -1,6 +1,6 @@
 import { useMatch, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryStates, type SetValues } from "nuqs";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AppShellContextValue } from "@/components/app-shell-context";
 import type { AppShellLayoutProps } from "@/components/app-shell-layout";
 import type { CommandPaletteRouteTarget } from "@/components/command-palette-dialog";
@@ -42,9 +42,9 @@ import {
   openWorkspacePanelTab,
   routeSearchParsers,
   selectWorkspacePanelTab,
-  toggleWorkspacePanelShell,
   workspacePanelForThreadSelection,
   type RouteReviewScope,
+  type RouteSearchState,
   type RouteWorkspacePanel,
   type WorkspacePanelState,
 } from "@/lib/route-search";
@@ -53,11 +53,60 @@ import { selectThreadSwarmSnapshot } from "@/lib/swarm-selectors";
 import { buildFolderOptions, buildThreadOptions, latestThreadInFolder } from "@/lib/workspace-thread-options";
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
 import { useCommandsStore } from "@/stores/commands-store";
+import { composerDraftKey, useComposerDraftsStore } from "@/stores/composer-drafts-store";
 import type { DesktopAttachment, SubagentTraceView } from "@/types/roder";
 import type { SwarmProgressState, SwarmSnapshot } from "@/types/swarm";
 
 const emptySubagentTraces: SubagentTraceView[] = [];
 const emptySwarmProgress: SwarmProgressState[] = [];
+const emptyComposerAttachments: DesktopAttachment[] = [];
+const DEFAULT_WORKSPACE_PANEL_TABS: RouteWorkspacePanel[] = ["files"];
+
+export const RODER_OPEN_FILE_PANEL_EVENT = "roder:open-file-panel";
+
+export type OpenFilePanelEventDetail = {
+  path: string;
+  line?: number;
+  endLine?: number;
+};
+
+export type LastWorkspacePanelTabs = {
+  panelTabs: RouteWorkspacePanel[];
+  panelActive: RouteWorkspacePanel | null;
+};
+
+export function registerOpenFilePanelListener(
+  target: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+  onOpenFilePanel: (detail: OpenFilePanelEventDetail) => void,
+): () => void {
+  function handleOpenFilePanel(event: Event): void {
+    const detail = (event as CustomEvent<OpenFilePanelEventDetail | undefined>).detail;
+    if (!detail || typeof detail.path !== "string" || !detail.path.trim()) {
+      return;
+    }
+    onOpenFilePanel(detail);
+  }
+  target.addEventListener(RODER_OPEN_FILE_PANEL_EVENT, handleOpenFilePanel);
+  return () => target.removeEventListener(RODER_OPEN_FILE_PANEL_EVENT, handleOpenFilePanel);
+}
+
+export function resolveWorkspacePanelToggle(
+  current: Pick<RouteSearchState, "panelTabs" | "panelActive" | "panelOpen">,
+  lastUsed?: LastWorkspacePanelTabs | null,
+): WorkspacePanelState {
+  if (current.panelOpen) {
+    return normalizeWorkspacePanelState(current.panelTabs, current.panelActive, false);
+  }
+  const currentNormalized = normalizeWorkspacePanelState(current.panelTabs, current.panelActive, true);
+  if (currentNormalized.panelTabs.length > 0) {
+    return currentNormalized;
+  }
+  const candidateTabs = (lastUsed?.panelTabs ?? []).filter((tab) => tab !== "roderAgent");
+  const seededTabs = candidateTabs.length > 0 ? candidateTabs : DEFAULT_WORKSPACE_PANEL_TABS;
+  const seededActive =
+    lastUsed?.panelActive && seededTabs.includes(lastUsed.panelActive) ? lastUsed.panelActive : seededTabs[0];
+  return normalizeWorkspacePanelState(seededTabs, seededActive, true);
+}
 
 type AppShellController = {
   appShellContext: AppShellContextValue;
@@ -99,7 +148,6 @@ export function useAppShellController(): AppShellController {
   const [nativeModelPickerOpen, setNativeModelPickerOpen] = useState(false);
   const [nativeCommandOutput, setNativeCommandOutput] = useState<NativeCommandOutput | null>(null);
   const [localTranscriptOffset, setLocalTranscriptOffset] = useState<LocalTranscriptOffset | null>(null);
-  const [composerAttachments, setComposerAttachments] = useState<DesktopAttachment[]>([]);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectPickerInitialPath, setProjectPickerInitialPath] = useState("");
   const [projectConfigOpen, setProjectConfigOpen] = useState(false);
@@ -119,10 +167,18 @@ export function useAppShellController(): AppShellController {
   const isNewRoute = isNewRoutePath(pathname);
   const routeThreadId = threadRouteMatch?.params.threadId ?? "";
   const threadPanelStates = useRef(new Map<string, Pick<WorkspacePanelState, "panelTabs" | "panelActive">>());
+  const lastUsedPanelTabsRef = useRef<LastWorkspacePanelTabs | null>(null);
   useEffect(() => {
+    const { panelTabs: tabs, panelActive } = normalizeWorkspacePanelState(panelTabs, activePanel);
     if (routeThreadId) {
-      const { panelTabs: tabs, panelActive } = normalizeWorkspacePanelState(panelTabs, activePanel);
       threadPanelStates.current.set(routeThreadId, { panelTabs: tabs, panelActive });
+    }
+    const reusableTabs: RouteWorkspacePanel[] = tabs.filter((tab) => tab !== "roderAgent");
+    if (reusableTabs.length > 0) {
+      lastUsedPanelTabsRef.current = {
+        panelTabs: reusableTabs,
+        panelActive: panelActive && reusableTabs.includes(panelActive) ? panelActive : reusableTabs[0],
+      };
     }
   }, [routeThreadId, panelTabs, activePanel]);
   const routeActiveThreadId = routeThreadId || (isNewRoute ? "" : activeThreadId);
@@ -160,6 +216,17 @@ export function useAppShellController(): AppShellController {
   const activeWorkspaceRef = activeWorkspaceContext.ref;
   const activeWorkspaceRoots = activeWorkspaceContext.roots;
   const activeRemoteWorkspace = activeWorkspaceContext.remote;
+  const activeDraftKey = composerDraftKey(routeActiveThreadId, activeWorkspaceCwd);
+  const activeDraftKeyRef = useRef(activeDraftKey);
+  useLayoutEffect(() => {
+    activeDraftKeyRef.current = activeDraftKey;
+  }, [activeDraftKey]);
+  const composerAttachments = useComposerDraftsStore(
+    (state) => state.drafts[activeDraftKey]?.attachments ?? emptyComposerAttachments,
+  );
+  const setComposerAttachments = useCallback((attachments: DesktopAttachment[]) => {
+    useComposerDraftsStore.getState().setAttachments(activeDraftKeyRef.current, attachments);
+  }, []);
   const threadDetailsById = useRoderStore((state) => state.threadDetails);
   const threadDetails = threadDetailsById[routeActiveThreadId];
   const loadedTurnsKey = loadedTurnIdsKey(threadDetails?.turns);
@@ -396,7 +463,9 @@ export function useAppShellController(): AppShellController {
       }
       if (matchesShortcut(event, "b", { mod: true, shift: true })) {
         event.preventDefault();
-        void setRouteSearch((current) => toggleWorkspacePanelShell(current), { history: "replace" });
+        void setRouteSearch((current) => resolveWorkspacePanelToggle(current, lastUsedPanelTabsRef.current), {
+          history: "replace",
+        });
         return;
       }
       if (matchesShortcut(event, "e", { mod: true, shift: true })) {
@@ -424,9 +493,12 @@ export function useAppShellController(): AppShellController {
   }, [setRouteSearch]);
   const attachToComposer = useCallback(
     (attachment: DesktopAttachment) => {
-      setComposerAttachments((attachments) =>
-        attachments.some((existing) => existing.path === attachment.path) ? attachments : [...attachments, attachment],
-      );
+      const draftKey = activeDraftKeyRef.current;
+      const store = useComposerDraftsStore.getState();
+      const existing = store.getDraft(draftKey)?.attachments ?? [];
+      if (!existing.some((item) => item.path === attachment.path)) {
+        store.setAttachments(draftKey, [...existing, attachment]);
+      }
       setComposerFocusSignal((value) => value + 1);
       followBottom();
     },
@@ -558,6 +630,14 @@ export function useAppShellController(): AppShellController {
     [activeWorkspaceRef.workspaceId, setRouteSearch],
   );
 
+  useEffect(
+    () =>
+      registerOpenFilePanelListener(window, () => {
+        void setRouteSearch((current) => openWorkspacePanelTab(current, "files"), { history: "replace" });
+      }),
+    [setRouteSearch],
+  );
+
   useEffect(() => {
     return roderIpc.onNotification((notification) => {
       if (!isDesignCanvasNotification(notification.method)) {
@@ -567,7 +647,9 @@ export function useAppShellController(): AppShellController {
     });
   }, [setRouteSearch]);
   const toggleWorkspacePanelShellOnly = useCallback(() => {
-    void setRouteSearch((current) => toggleWorkspacePanelShell(current), { history: "replace" });
+    void setRouteSearch((current) => resolveWorkspacePanelToggle(current, lastUsedPanelTabsRef.current), {
+      history: "replace",
+    });
   }, [setRouteSearch]);
   const closeWorkspacePanelShellOnly = useCallback(() => {
     void setRouteSearch(closeWorkspacePanelShell(), { history: "replace" });
@@ -689,6 +771,7 @@ export function useAppShellController(): AppShellController {
       selectedExtensionId,
       sendCommandInvocation,
       sendPrompt,
+      setComposerAttachments,
       steerPrompt,
       setRouteSearch,
       localTranscriptOffset,

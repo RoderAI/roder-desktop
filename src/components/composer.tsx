@@ -1,37 +1,14 @@
-import { Popover } from "@base-ui/react/popover";
 import { createEmptyHistoryState, registerHistory } from "@lexical/history";
-import {
-  ArrowDown,
-  ArrowUp,
-  GitFork,
-  Loader2,
-  Mic,
-  Network,
-  Pencil,
-  Plus,
-  SlidersHorizontal,
-  Square,
-  Trash2,
-} from "lucide-react";
-import { AgentBackendPicker } from "@/components/agent-backend-picker";
-import { PiSessionControls } from "@/components/pi-session-controls";
-import { CloudMachinePicker, ThreadExecutionMachine } from "@/components/cloud-machine-picker";
-import { NewWorktreeCheckbox, WorktreeSetupProgress } from "@/components/new-worktree-controls";
+import { ArrowDown, Pencil, Trash2 } from "lucide-react";
+import { ComposerBottomBar } from "@/components/composer-bottom-bar";
+import { WorktreeSetupProgress } from "@/components/new-worktree-controls";
 import { errorMessage } from "@/lib/error-message";
 import { roderIpc } from "@/lib/roder-ipc";
+import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
+import { composerDraftKey, sameComposerAttachments, useComposerDraftsStore } from "@/stores/composer-drafts-store";
 import { useRoderStore } from "@/stores/roder-store";
 import { AttachmentPreparation, attachmentImageType, mergeAttachments } from "@/lib/attachment-preparation";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  use,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useEffect, useId, useLayoutEffect, use, useMemo, useRef, useState, type CSSProperties } from "react";
 import { RoderAgentThreadContext } from "@/components/app-shell-context";
 import type {
   CommandDescriptor,
@@ -43,25 +20,12 @@ import type {
   ReasoningEffort,
   SkillDescriptor,
 } from "@/types/roder";
-import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  AttachmentChip,
-  ComposerAgentSwarmModeMenuItem,
-  ComposerAttachMenuItems,
-  ComposerMcpServersMenuItem,
-  ComposerSkillsMenuItem,
-  ModelPicker,
-} from "@/components/composer-controls";
+import { Button } from "@/components/ui/button";
+import { AttachmentChip } from "@/components/composer-controls";
 import { CommandCompletionPopup, commandCompletionOptionId } from "@/components/command-completion-popup";
 import { ComposerSketchPad } from "@/components/composer-sketch-pad";
 import { McpServerCompletionPopup, mcpServerCompletionOptionId } from "@/components/mcp-server-completion-popup";
 import { SkillCompletionPopup, skillCompletionOptionId } from "@/components/skill-completion-popup";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useCommandCompletion } from "@/hooks/use-command-completion";
 import { useMcpServerCompletion } from "@/hooks/use-mcp-server-completion";
 import { useSkillCompletion } from "@/hooks/use-skill-completion";
@@ -78,6 +42,54 @@ import {
 } from "@/lib/lexical-skill-prompt";
 import { cn } from "@/lib/utils";
 import type { LexicalEditor } from "lexical";
+
+export const RODER_COMPOSER_APPEND_EVENT = "roder:composer-append";
+
+export type ComposerAppendEventDetail = {
+  text: string;
+};
+
+const DRAFT_SAVE_DEBOUNCE_MS = 120;
+
+export function appendComposerDraftText(currentPrompt: string, incomingText: string): string {
+  if (!incomingText) {
+    return currentPrompt;
+  }
+  if (currentPrompt.length === 0) {
+    return incomingText;
+  }
+  return currentPrompt.endsWith("\n") ? `${currentPrompt}${incomingText}` : `${currentPrompt}\n${incomingText}`;
+}
+
+function writeEditorTextSilently(
+  editor: LexicalEditor,
+  isHydratingRef: { current: boolean },
+  skills: SkillDescriptor[],
+  nextText: string,
+  selectionOffset = nextText.length,
+): void {
+  isHydratingRef.current = true;
+  try {
+    writeSkillPromptEditorText(editor, nextText, skills, selectionOffset);
+  } finally {
+    isHydratingRef.current = false;
+  }
+}
+
+export function registerComposerAppendListener(
+  target: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+  onAppend: (text: string) => void,
+): () => void {
+  function handleComposerAppend(event: Event): void {
+    const detail = (event as CustomEvent<ComposerAppendEventDetail | undefined>).detail;
+    if (!detail || typeof detail.text !== "string" || detail.text.length === 0) {
+      return;
+    }
+    onAppend(detail.text);
+  }
+  target.addEventListener(RODER_COMPOSER_APPEND_EVENT, handleComposerAppend);
+  return () => target.removeEventListener(RODER_COMPOSER_APPEND_EVENT, handleComposerAppend);
+}
 
 /*
  * SCROLL BUTTON ANIMATION STORYBOARD
@@ -101,6 +113,7 @@ const scrollButtonAnimationStyle: ComposerScrollButtonStyle = {
 
 type ComposerProps = {
   activeThreadId: string;
+  projectPath?: string;
   hasMessages?: boolean;
   attachmentContextKey?: string;
   busy: boolean;
@@ -153,6 +166,7 @@ async function imageFileToPngDataUrl(file: File): Promise<string> {
 
 export function Composer({
   activeThreadId,
+  projectPath,
   hasMessages,
   attachmentContextKey = "",
   busy,
@@ -186,10 +200,20 @@ export function Composer({
 }: ComposerProps): React.JSX.Element {
   const roderAgentThread = use(RoderAgentThreadContext);
   const activeBackend = useRoderStore((state) => state.activeBackend) ?? "roder";
+  const selectedWorkspaceCwd = useRoderStore((state) => state.selectedWorkspaceCwd);
+  const statusCwd = useRoderStore((state) => state.status.cwd);
   const activeThread = useRoderStore(
     (state) => state.threadDetails[activeThreadId] ?? state.threads.find((thread) => thread.id === activeThreadId),
   );
-  const [prompt, setPrompt] = useState("");
+  const selectedCloudMachineWorkspace = useCloudMachinesStore((state) => {
+    if (!state.selectedMachineId) return "";
+    const machine = state.machines.find((entry) => entry.id === state.selectedMachineId);
+    return machine && machine.providerId !== "unix-local" ? machine.workspace : "";
+  });
+  const resolvedProjectPath = projectPath ?? (selectedCloudMachineWorkspace || selectedWorkspaceCwd || statusCwd || "");
+  const draftKey = composerDraftKey(activeThreadId, resolvedProjectPath);
+
+  const [prompt, setPrompt] = useState(() => useComposerDraftsStore.getState().getDraft(draftKey)?.prompt ?? "");
   const [forking, setForking] = useState(false);
   const [forkError, setForkError] = useState<string | null>(null);
   // Guard only, never rendered: refs avoid synchronous setState inside the drain effect.
@@ -198,7 +222,7 @@ export function Composer({
   const [blockedQueuedPromptId, setBlockedQueuedPromptId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
-  const [caretPosition, setCaretPosition] = useState(0);
+  const [caretPosition, setCaretPosition] = useState(prompt.length);
   const [attachmentPreparation] = useState(() => new AttachmentPreparation());
   const attachmentContext = JSON.stringify([activeThreadId, attachmentContextKey]);
   const [attachmentStatus, setAttachmentStatus] = useState({
@@ -213,6 +237,12 @@ export function Composer({
   const attachmentErrors = attachmentStatusCurrent ? attachmentStatus.errors : [];
   const attachmentsRef = useRef(attachments);
   const changeAttachmentsRef = useRef(onAttachmentsChange);
+  const draftKeyRef = useRef(draftKey);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const isHydratingRef = useRef(false);
+  const pendingDraftWriteRef = useRef<{ key: string; prompt: string } | null>(null);
+  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useLayoutEffect(() => {
     return () => attachmentPreparation.invalidate();
   }, [attachmentPreparation, activeThreadId, attachmentContextKey]);
@@ -222,22 +252,85 @@ export function Composer({
     changeAttachmentsRef.current = onAttachmentsChange;
   }, [attachments, onAttachmentsChange]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Preserve singleton third-party Lexical editor identity across renders.
   const skillPromptEditor = useMemo(() => createSkillPromptEditor(), []);
   const skillCompletionListboxId = useId();
   const commandCompletionListboxId = useId();
   const mcpServerCompletionListboxId = useId();
   const skillsRef = useRef(skills);
-  const skillNamesKey = useMemo(
-    () =>
-      skills
-        .map((skill) => skill.name)
-        .sort()
-        .join("|"),
-    [skills],
-  );
+  const skillNamesKey = skills
+    .map((skill) => skill.name)
+    .toSorted()
+    .join("|");
   useLayoutEffect(() => {
     skillsRef.current = skills;
   }, [skills]);
+
+  function cancelPendingDraftWrite(): void {
+    if (draftSaveTimerRef.current !== null) {
+      clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    pendingDraftWriteRef.current = null;
+  }
+
+  function flushPendingDraftWrite(): void {
+    if (draftSaveTimerRef.current !== null) {
+      clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    const pending = pendingDraftWriteRef.current;
+    pendingDraftWriteRef.current = null;
+    if (pending) {
+      useComposerDraftsStore.getState().setPrompt(pending.key, pending.prompt);
+    }
+  }
+
+  function scheduleDraftPromptWrite(key: string, nextPrompt: string): void {
+    pendingDraftWriteRef.current = { key, prompt: nextPrompt };
+    if (draftSaveTimerRef.current !== null) {
+      clearTimeout(draftSaveTimerRef.current);
+    }
+    draftSaveTimerRef.current = setTimeout(() => {
+      draftSaveTimerRef.current = null;
+      const pending = pendingDraftWriteRef.current;
+      pendingDraftWriteRef.current = null;
+      if (pending) {
+        useComposerDraftsStore.getState().setPrompt(pending.key, pending.prompt);
+      }
+    }, DRAFT_SAVE_DEBOUNCE_MS);
+  }
+
+  useEffect(() => {
+    window.addEventListener("beforeunload", flushPendingDraftWrite);
+    return () => {
+      window.removeEventListener("beforeunload", flushPendingDraftWrite);
+      flushPendingDraftWrite();
+    };
+  }, []);
+
+  useEffect(() => {
+    const previouslyHydrated = hydratedDraftKeyRef.current !== null;
+    if (hydratedDraftKeyRef.current === draftKey) {
+      return;
+    }
+    flushPendingDraftWrite();
+    draftKeyRef.current = draftKey;
+    const savedDraft = useComposerDraftsStore.getState().getDraft(draftKey);
+    const nextPrompt = savedDraft?.prompt ?? "";
+    const nextAttachments = savedDraft?.attachments ?? [];
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, nextPrompt, nextPrompt.length);
+    setPrompt(nextPrompt);
+    setCaretPosition(nextPrompt.length);
+    hydratedDraftKeyRef.current = draftKey;
+    if (
+      (previouslyHydrated || nextAttachments.length > 0) &&
+      !sameComposerAttachments(attachmentsRef.current, nextAttachments)
+    ) {
+      attachmentsRef.current = nextAttachments;
+      changeAttachmentsRef.current(nextAttachments);
+    }
+  }, [draftKey, skillPromptEditor]);
 
   useEffect(() => {
     if (focusSignal > 0) {
@@ -247,25 +340,35 @@ export function Composer({
 
   useEffect(() => {
     const selectionOffset = readSkillPromptEditorSelectionOffset(skillPromptEditor);
-    writeSkillPromptEditorText(
-      skillPromptEditor,
-      readSkillPromptEditorText(skillPromptEditor),
-      skillsRef.current,
-      selectionOffset,
-    );
+    const currentText = readSkillPromptEditorText(skillPromptEditor);
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, currentText, selectionOffset);
   }, [skillPromptEditor, skillNamesKey]);
 
-  const appendTranscribedText = useCallback(
-    (text: string) => {
-      const currentPrompt = readSkillPromptEditorText(skillPromptEditor);
-      const trimmed = currentPrompt.trim();
-      const nextPrompt = trimmed ? `${trimmed} ${text}` : text;
-      writeSkillPromptEditorText(skillPromptEditor, nextPrompt, skills, nextPrompt.length);
-      setPrompt(nextPrompt);
-      setCaretPosition(nextPrompt.length);
-    },
-    [skillPromptEditor, skills],
+  useEffect(
+    () =>
+      registerComposerAppendListener(window, (incomingText) => {
+        cancelPendingDraftWrite();
+        const currentPrompt = readSkillPromptEditorText(skillPromptEditor);
+        const nextPrompt = appendComposerDraftText(currentPrompt, incomingText);
+        writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, nextPrompt, nextPrompt.length);
+        setPrompt(nextPrompt);
+        setCaretPosition(nextPrompt.length);
+        useComposerDraftsStore.getState().setPrompt(draftKeyRef.current, nextPrompt);
+        skillPromptEditor.focus();
+      }),
+    [skillPromptEditor],
   );
+
+  function appendTranscribedText(text: string): void {
+    cancelPendingDraftWrite();
+    const currentPrompt = readSkillPromptEditorText(skillPromptEditor);
+    const trimmed = currentPrompt.trim();
+    const nextPrompt = trimmed ? `${trimmed} ${text}` : text;
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, nextPrompt, nextPrompt.length);
+    setPrompt(nextPrompt);
+    setCaretPosition(nextPrompt.length);
+    useComposerDraftsStore.getState().setPrompt(draftKeyRef.current, nextPrompt);
+  }
   const {
     isRecording,
     isTranscribing,
@@ -274,24 +377,38 @@ export function Composer({
     lifecycleRef: speechLifecycleRef,
     toggleRecording,
   } = useSpeechTranscription({ onTranscriptionText: appendTranscribedText });
-  const handlePromptEditorChange = useCallback(
-    (nextPrompt: string, nextCaret: number) => {
-      setPrompt(nextPrompt);
-      setCaretPosition(nextCaret);
-      if (recordingError) {
-        clearRecordingError();
-      }
-    },
-    [clearRecordingError, recordingError],
-  );
+
+  function handlePromptEditorChange(nextPrompt: string, nextCaret: number): void {
+    setPrompt(nextPrompt);
+    setCaretPosition(nextCaret);
+    if (recordingError) {
+      clearRecordingError();
+    }
+    if (!isHydratingRef.current) {
+      scheduleDraftPromptWrite(draftKeyRef.current, nextPrompt);
+    }
+  }
+
   const canSubmit = preparingAttachments === 0 && (prompt.trim().length > 0 || attachments.length > 0);
   const activeQueueKey = activeThreadId || "new-thread";
   const hasQueuedPrompts = queuedPrompts.length > 0;
 
-  function restorePromptEditor(nextPrompt: string, nextAttachments: DesktopAttachment[]): void {
+  function restorePromptEditor(
+    nextPrompt: string,
+    nextAttachments: DesktopAttachment[],
+    targetDraftKey = draftKeyRef.current,
+  ): void {
+    cancelPendingDraftWrite();
+    useComposerDraftsStore.getState().setDraft(targetDraftKey, {
+      prompt: nextPrompt,
+      attachments: nextAttachments,
+    });
+    if (targetDraftKey !== draftKeyRef.current) {
+      return;
+    }
     setPrompt(nextPrompt);
     setCaretPosition(nextPrompt.length);
-    writeSkillPromptEditorText(skillPromptEditor, nextPrompt, skills, nextPrompt.length);
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, nextPrompt, nextPrompt.length);
     changeAttachments(nextAttachments);
   }
 
@@ -334,12 +451,18 @@ export function Composer({
   ]);
 
   function editQueuedPrompt(item: QueuedPrompt): void {
+    cancelPendingDraftWrite();
     setBlockedQueuedPromptId((blockedId) => (blockedId === item.id ? null : blockedId));
     onRemoveQueuedPrompt(activeQueueKey, item.id);
     setPrompt(item.prompt);
     setCaretPosition(item.prompt.length);
-    writeSkillPromptEditorText(skillPromptEditor, item.prompt, skills, item.prompt.length);
-    changeAttachments([...item.attachments]);
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, item.prompt, item.prompt.length);
+    const nextAttachments = [...item.attachments];
+    useComposerDraftsStore.getState().setDraft(draftKeyRef.current, {
+      prompt: item.prompt,
+      attachments: nextAttachments,
+    });
+    changeAttachments(nextAttachments);
     skillPromptEditor.focus();
   }
 
@@ -396,10 +519,14 @@ export function Composer({
       return;
     }
     const submittedAttachments = attachmentsRef.current;
+    const submitDraftKey = draftKeyRef.current;
+    cancelPendingDraftWrite();
     setPrompt("");
     setCaretPosition(0);
-    writeSkillPromptEditorText(skillPromptEditor, "", skills, 0);
-    changeAttachments([]);
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, "", 0);
+    useComposerDraftsStore.getState().clearDraft(submitDraftKey);
+    attachmentsRef.current = [];
+    changeAttachmentsRef.current([]);
     if (queueBusy) {
       onQueuePrompt(activeQueueKey, value, submittedAttachments);
       return;
@@ -408,17 +535,21 @@ export function Composer({
       await onSend(value, submittedAttachments);
     } catch {
       // The store has already surfaced the error; keep direct submits from becoming unhandled rejections.
-      restorePromptEditor(value, submittedAttachments);
+      restorePromptEditor(value, submittedAttachments, submitDraftKey);
     }
   }
 
   async function submitCommand(invocation: CommandInvocation): Promise<void> {
     if (attachmentPreparation.pending > 0) return;
     const commandText = commandInvocationText(invocation);
+    const submitDraftKey = draftKeyRef.current;
+    cancelPendingDraftWrite();
     setPrompt("");
     setCaretPosition(0);
-    writeSkillPromptEditorText(skillPromptEditor, "", skills, 0);
-    changeAttachments([]);
+    writeEditorTextSilently(skillPromptEditor, isHydratingRef, skillsRef.current, "", 0);
+    useComposerDraftsStore.getState().clearDraft(submitDraftKey);
+    attachmentsRef.current = [];
+    changeAttachmentsRef.current([]);
     if (queueBusy) {
       onQueuePrompt(activeQueueKey, commandText, []);
       return;
@@ -427,7 +558,7 @@ export function Composer({
       await onCommandSubmit(invocation);
     } catch {
       // The store has already surfaced the error; keep direct submits from becoming unhandled rejections.
-      restorePromptEditor(commandText, []);
+      restorePromptEditor(commandText, [], submitDraftKey);
     }
   }
 
@@ -449,6 +580,7 @@ export function Composer({
 
   function changeAttachments(nextAttachments: DesktopAttachment[]): void {
     attachmentsRef.current = nextAttachments;
+    useComposerDraftsStore.getState().setAttachments(draftKeyRef.current, nextAttachments);
     changeAttachmentsRef.current(nextAttachments);
   }
 
@@ -695,6 +827,7 @@ export function Composer({
           />
           <SkillPromptEditor
             editor={skillPromptEditor}
+            draftKey={draftKey}
             skills={skills}
             value={prompt}
             placeholder={placeholderText}
@@ -724,157 +857,39 @@ export function Composer({
               ))}
             </div>
           )}
-          <div className="mt-1 flex min-w-0 flex-nowrap items-center justify-between gap-1.5 @[600px]:gap-2">
-            <div className="flex min-w-0 shrink items-center gap-1 @[600px]:gap-1.5">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  variant="unstyled"
-                  className={cn(
-                    buttonVariants({ variant: "ghost", size: "icon" }),
-                    "size-7 shrink-0 rounded-full text-muted-foreground data-[popup-open]:bg-accent data-[popup-open]:text-foreground @[520px]:size-8",
-                  )}
-                  aria-label="Add input"
-                  title="Add input"
-                >
-                  <Plus className="size-3.5 @[520px]:size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-48">
-                  <DropdownMenuGroup>
-                    <ComposerAgentSwarmModeMenuItem
-                      enabled={agentSwarmMode}
-                      available={agentSwarmModeAvailable}
-                      onToggle={toggleAgentSwarmMode}
-                    />
-                    <ComposerSkillsMenuItem onSelect={() => insertCompletionTrigger("$")} />
-                    <ComposerMcpServersMenuItem onSelect={() => insertCompletionTrigger("@")} />
-                    <ComposerAttachMenuItems
-                      onOpenSketch={() => setSketchOpen(true)}
-                      onUploadFile={() => fileInputRef.current?.click()}
-                    />
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {agentSwarmMode && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-7 min-w-0 max-w-32 rounded-full bg-primary/10 px-2 text-sm text-primary hover:bg-primary/15 hover:text-primary @[520px]:max-w-44 @[520px]:px-2.5 @[520px]:text-base"
-                  aria-pressed="true"
-                  title="Agent Swarm mode is on for this thread"
-                  onClick={toggleAgentSwarmMode}
-                >
-                  <Network className="size-3.5 shrink-0 @[520px]:size-4" />
-                  <span className="truncate">Agent Swarm</span>
-                </Button>
-              )}
-              <div className="hidden min-w-0 items-center gap-1.5 @[600px]:flex">
-                {activeThreadId ? (
-                  <ThreadExecutionMachine threadId={activeThreadId} />
-                ) : (
-                  <>
-                    <CloudMachinePicker disabled={busy || activeBackend !== "roder"} />
-                    <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
-                  </>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center @[600px]:hidden">
-                <Popover.Root>
-                  <Popover.Trigger
-                    className={cn(
-                      buttonVariants({ variant: "ghost", size: "icon" }),
-                      "size-7 shrink-0 rounded-full text-muted-foreground data-[popup-open]:bg-accent data-[popup-open]:text-foreground",
-                    )}
-                    aria-label="Workspace and execution options"
-                    title="Workspace and execution options"
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                  </Popover.Trigger>
-                  <Popover.Portal>
-                    <Popover.Positioner align="start" side="top" sideOffset={8} className="z-50">
-                      <Popover.Popup
-                        aria-label="Workspace and execution options"
-                        className="flex min-w-60 flex-col gap-2 rounded-xl bg-popover p-3 text-base text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
-                      >
-                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                          Workspace options
-                        </p>
-                        {activeThreadId ? (
-                          <ThreadExecutionMachine threadId={activeThreadId} />
-                        ) : (
-                          <>
-                            <CloudMachinePicker disabled={busy || activeBackend !== "roder"} className="max-w-full" />
-                            <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
-                          </>
-                        )}
-                      </Popover.Popup>
-                    </Popover.Positioner>
-                  </Popover.Portal>
-                </Popover.Root>
-              </div>
-            </div>
-            <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 @[520px]:gap-1.5">
-              <Button
-                variant="ghost"
-                size="icon"
-                className={cn(
-                  "size-7 shrink-0 rounded-full @[520px]:size-8",
-                  isRecording
-                    ? "bg-destructive/10 text-destructive animate-pulse hover:bg-destructive/20 hover:text-destructive"
-                    : "text-muted-foreground",
-                )}
-                aria-label={isRecording ? "Stop recording" : "Record voice prompt"}
-                onClick={toggleRecording}
-                disabled={isTranscribing}
-              >
-                {isTranscribing ? (
-                  <Loader2 className="size-3.5 animate-spin @[520px]:size-4" />
-                ) : (
-                  <Mic className="size-3.5 @[520px]:size-4" />
-                )}
-              </Button>
-              <AgentBackendPicker disabled={busy || roderAgentThread} />
-              {isPiThread && activeThread && (
-                <PiSessionControls
-                  key={activeThread.id}
-                  threadId={activeThread.id}
-                  turnId={activeThread.status.activeTurnId ?? null}
-                  busy={busy}
-                />
-              )}
-              {showNativeForkButton && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0 rounded-full text-muted-foreground hover:text-foreground @[520px]:size-8"
-                  disabled={busy || forking}
-                  aria-label="Fork thread"
-                  title="Fork thread into a new branch"
-                  onClick={() => void handleForkThread()}
-                >
-                  {forking ? <Loader2 className="size-3.5 animate-spin" /> : <GitFork className="size-3.5" />}
-                </Button>
-              )}
-              <ModelPicker
-                disabled={Boolean(activeThreadId) && activeBackend === "claude-code"}
-                models={models}
-                routingOptions={routingOptions}
-                selectedModel={selectedModel}
-                selectedModelProvider={selectedModelProvider}
-                selectedSelectionMode={selectedSelectionMode}
-                selectedReasoning={selectedReasoning}
-                onChange={onSelectedModelChange}
-                onAutoChange={onSelectedAutoModelChange}
-                onReasoningChange={onSelectedReasoningChange}
-              />
-              <SubmitOrStopButton
-                busy={busy}
-                canSubmit={canSubmit}
-                onSubmit={() => void submit()}
-                onStop={() => void onStop()}
-              />
-            </div>
-          </div>
+          <ComposerBottomBar
+            activeThreadId={activeThreadId}
+            activeThread={activeThread}
+            activeBackend={activeBackend}
+            roderAgentThread={roderAgentThread}
+            busy={busy}
+            queueBusy={queueBusy}
+            canSubmit={canSubmit}
+            isPiThread={isPiThread}
+            showNativeForkButton={showNativeForkButton}
+            forking={forking}
+            agentSwarmMode={agentSwarmMode}
+            agentSwarmModeAvailable={agentSwarmModeAvailable}
+            models={models}
+            routingOptions={routingOptions}
+            selectedModel={selectedModel}
+            selectedModelProvider={selectedModelProvider}
+            selectedSelectionMode={selectedSelectionMode}
+            selectedReasoning={selectedReasoning}
+            isRecording={isRecording}
+            isTranscribing={isTranscribing}
+            onToggleAgentSwarmMode={toggleAgentSwarmMode}
+            onInsertCompletionTrigger={insertCompletionTrigger}
+            onOpenSketch={() => setSketchOpen(true)}
+            onUploadFile={() => fileInputRef.current?.click()}
+            onToggleRecording={toggleRecording}
+            onForkThread={() => void handleForkThread()}
+            onSelectedModelChange={onSelectedModelChange}
+            onSelectedAutoModelChange={onSelectedAutoModelChange}
+            onSelectedReasoningChange={onSelectedReasoningChange}
+            onSubmit={() => void submit()}
+            onStop={() => void onStop()}
+          />
         </div>
       </div>
     </div>
@@ -956,6 +971,7 @@ function attachmentSummary(attachments: DesktopAttachment[]): string {
 
 type SkillPromptEditorProps = {
   editor: LexicalEditor;
+  draftKey: string;
   skills: SkillDescriptor[];
   value: string;
   placeholder: string;
@@ -970,6 +986,7 @@ type SkillPromptEditorProps = {
 
 function SkillPromptEditor({
   editor,
+  draftKey,
   skills,
   value,
   placeholder,
@@ -982,12 +999,13 @@ function SkillPromptEditor({
   onPaste,
 }: SkillPromptEditorProps): React.JSX.Element {
   const editorRootRef = useRef<HTMLDivElement | null>(null);
-  const historyState = useMemo(() => createEmptyHistoryState(), []);
   const skillsRef = useRef(skills);
+  const onChangeRef = useRef(onChange);
   const onSubmitKeyRef = useRef(onSubmitKey);
-  // Registered Lexical commands read the latest skills without re-registering on every store update.
+  // Registered Lexical commands read the latest callbacks without re-registering on every store update.
   useLayoutEffect(() => {
     skillsRef.current = skills;
+    onChangeRef.current = onChange;
     onSubmitKeyRef.current = onSubmitKey;
   });
 
@@ -1006,14 +1024,14 @@ function SkillPromptEditor({
 
   useEffect(() => registerSkillPromptSubmit(editor, () => onSubmitKeyRef.current()), [editor]);
 
-  useEffect(() => registerHistory(editor, historyState, 300), [editor, historyState]);
+  useEffect(() => registerHistory(editor, createEmptyHistoryState(), 300), [draftKey, editor]);
 
   useEffect(
     () =>
       editor.registerUpdateListener(() => {
-        onChange(readSkillPromptEditorText(editor), readSkillPromptEditorSelectionOffset(editor));
+        onChangeRef.current(readSkillPromptEditorText(editor), readSkillPromptEditorSelectionOffset(editor));
       }),
-    [editor, onChange],
+    [editor],
   );
 
   return (
@@ -1040,50 +1058,6 @@ function SkillPromptEditor({
         onPaste={onPaste}
       />
     </div>
-  );
-}
-
-/*
- * SUBMIT BUTTON STATE STORYBOARD
- *
- * Read top-to-bottom. Values are relative to the thread running state changing.
- *
- *   0ms   same button slot keeps position while color/icon state changes
- * 120ms   background and foreground colors settle
- */
-function SubmitOrStopButton({
-  busy,
-  canSubmit,
-  onSubmit,
-  onStop,
-}: {
-  busy: boolean;
-  canSubmit: boolean;
-  onSubmit: () => void;
-  onStop: () => void;
-}): React.JSX.Element {
-  const disabled = !busy && !canSubmit;
-  const submitsDraft = canSubmit;
-  const stopsActiveRun = busy && !submitsDraft;
-
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={cn(
-        "composer-submit-button size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground @[520px]:size-8",
-      )}
-      aria-label={stopsActiveRun ? "Stop inference" : busy ? "Queue message" : "Send message"}
-      disabled={disabled}
-      data-state={stopsActiveRun ? "stop" : busy ? "queue" : "send"}
-      onClick={stopsActiveRun ? onStop : onSubmit}
-    >
-      {stopsActiveRun ? (
-        <Square className="size-3 fill-current @[520px]:size-3.5" />
-      ) : (
-        <ArrowUp className="size-3.5 @[520px]:size-4" />
-      )}
-    </Button>
   );
 }
 
