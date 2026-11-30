@@ -1307,19 +1307,6 @@ code[data-streamdown="inline-code"] {
   overflow-anchor: none;
 }
 
-.transcript-search-mirror {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  white-space: pre;
-  pointer-events: none;
-  opacity: 0;
-  user-select: text;
-}
-
 .chat-composer-guard {
   background: var(--color-background);
 }
