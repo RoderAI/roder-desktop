@@ -195,7 +195,7 @@ function SwarmOwnerActivitySummary({ owner }: { owner: SwarmOwner }): React.JSX.
         className={cn(
           "mt-2 rounded-lg px-2.5 py-1.5 text-sm font-normal ring-1 ring-inset",
           isBlocked
-            ? "bg-amber-500/8 text-amber-800 ring-amber-500/20 dark:text-amber-200/90"
+            ? "bg-tone-warning/8 text-tone-warning-fg ring-tone-warning/20"
             : "bg-muted/40 text-foreground/85 ring-border/60",
         )}
       >

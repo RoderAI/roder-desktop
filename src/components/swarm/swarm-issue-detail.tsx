@@ -94,7 +94,7 @@ export function SwarmIssueDetail({
       {evidence ? (
         <section aria-label="Completion evidence" className="space-y-1.5">
           <h4 className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <FileCheck2 aria-hidden="true" className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <FileCheck2 aria-hidden="true" className="size-3.5 text-tone-success-fg" />
             Evidence
           </h4>
           <div className="rounded-xl bg-muted/30 p-3 text-base font-normal text-foreground ring-1 ring-border/60 [&_.message-markdown]:text-base [&_.message-markdown]:font-normal [&_.message-markdown]:leading-relaxed">

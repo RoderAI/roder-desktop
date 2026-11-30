@@ -103,7 +103,7 @@ export function UsageChart({
       <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 px-1">
         {series.map((entry) => (
           <span key={entry.name} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="size-2 rounded-[2px]" style={{ backgroundColor: entry.color }} />
+            <span className="size-2 rounded-xs" style={{ backgroundColor: entry.color }} />
             {entry.name}
           </span>
         ))}
@@ -213,7 +213,7 @@ export function UsageChart({
             <span className="font-medium">{longDay.format(dayDate(activeDay))}</span>
             {series.map((entry) => (
               <span key={entry.name} className="flex items-center gap-1.5 text-muted-foreground">
-                <span className="size-2 rounded-[2px]" style={{ backgroundColor: entry.color }} />
+                <span className="size-2 rounded-xs" style={{ backgroundColor: entry.color }} />
                 {entry.name}
                 <span className="tabular-nums text-foreground">
                   {measure === "cost" ? formatUsageCost(activeDay.costUsd) : formatUsageTokens(entry.value(activeDay))}

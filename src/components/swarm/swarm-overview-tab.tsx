@@ -75,11 +75,11 @@ function selectRecentBoardEntries(board: SwarmBoardEntry[]): SwarmBoardEntry[] {
 function positiveProgressClass(status: SwarmIssueStatus): string | null {
   switch (status) {
     case "completed":
-      return "bg-emerald-500/75";
+      return "bg-tone-success/75";
     case "in_progress":
-      return "bg-sky-500/65";
+      return "bg-tone-info/65";
     case "blocked":
-      return "bg-amber-400/70";
+      return "bg-tone-warning/70";
     case "open":
     case "failed":
       return null;
@@ -193,14 +193,14 @@ function SwarmTelemetryStrip({
         <TelemetryCell
           label="Active"
           value={`${counts.ownersActive}/${counts.ownersTotal}`}
-          dotClass={counts.ownersActive > 0 ? "bg-emerald-500 animate-pulse" : undefined}
+          dotClass={counts.ownersActive > 0 ? "bg-tone-success animate-pulse" : undefined}
           onClick={() => onShowTab("owners")}
         />
         <TelemetryCell
           label="Issues"
           value={String(activeIssueCount)}
           dotClass={
-            counts.issuesBlocked > 0 ? "bg-amber-400" : counts.issuesInProgress > 0 ? "bg-sky-500/80" : undefined
+            counts.issuesBlocked > 0 ? "bg-tone-warning" : counts.issuesInProgress > 0 ? "bg-tone-info/80" : undefined
           }
           onClick={() => onShowTab("issues")}
         />
@@ -208,7 +208,7 @@ function SwarmTelemetryStrip({
           label="Done"
           value={`${counts.issuesCompleted}/${counts.issuesTotal}`}
           dotClass={
-            counts.issuesTotal > 0 && counts.issuesCompleted === counts.issuesTotal ? "bg-emerald-500/80" : undefined
+            counts.issuesTotal > 0 && counts.issuesCompleted === counts.issuesTotal ? "bg-tone-success/80" : undefined
           }
           onClick={() => onShowTab("issues")}
         />
@@ -280,7 +280,7 @@ function SwarmFanoutProgress({ progress }: { progress: SwarmProgressState }): Re
             aria-hidden="true"
             className={cn(
               "size-1.5 rounded-full",
-              progress.active ? "animate-pulse bg-emerald-500" : "bg-muted-foreground/45",
+              progress.active ? "animate-pulse bg-tone-success" : "bg-muted-foreground/45",
             )}
           />
           Fanout progress
@@ -289,10 +289,10 @@ function SwarmFanoutProgress({ progress }: { progress: SwarmProgressState }): Re
       </div>
       <div className="mt-1.5 flex h-1 overflow-hidden rounded-full bg-muted/60" aria-hidden="true">
         {progress.completed > 0 ? (
-          <span className="bg-emerald-500/80" style={{ width: pct(progress.completed) }} />
+          <span className="bg-tone-success/80" style={{ width: pct(progress.completed) }} />
         ) : null}
         {progress.failed > 0 ? <span className="bg-foreground/30" style={{ width: pct(progress.failed) }} /> : null}
-        {progress.aborted > 0 ? <span className="bg-amber-400/75" style={{ width: pct(progress.aborted) }} /> : null}
+        {progress.aborted > 0 ? <span className="bg-tone-warning/75" style={{ width: pct(progress.aborted) }} /> : null}
       </div>
     </section>
   );
@@ -320,7 +320,7 @@ function SwarmAttentionSection({
       <h3 className="flex items-center gap-1.5 px-0.5 text-base font-semibold text-foreground">
         <AlertCircle
           aria-hidden="true"
-          className={cn("size-3.5", hasWaitingOrBlocked ? "text-amber-500/80" : "text-muted-foreground")}
+          className={cn("size-3.5", hasWaitingOrBlocked ? "text-tone-warning-fg/80" : "text-muted-foreground")}
         />
         Needs attention
         <span className="font-mono text-sm font-medium text-muted-foreground">{owners.length + issues.length}</span>

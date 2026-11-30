@@ -1,5 +1,5 @@
 import { ImagePlus, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { DesktopAttachment } from "@/types/roder";
 import {
@@ -22,6 +22,36 @@ const sketchInkColor = "#18181b";
 const sketchInkWidth = 4;
 const markerColors = [sketchInkColor, "#f97316", "#facc15", "#22c55e", "#38bdf8", "#a78bfa", "#f472b6"];
 
+function paintSketch(canvas: HTMLCanvasElement | null, images: CanvasImage[], strokes: Stroke[]): void {
+  if (!canvas) {
+    return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const scale = window.devicePixelRatio || 1;
+  const nextWidth = Math.max(1, Math.floor(rect.width * scale));
+  const nextHeight = Math.max(1, Math.floor(rect.height * scale));
+
+  if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+    canvas.width = nextWidth;
+    canvas.height = nextHeight;
+  }
+
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return;
+  }
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  context.clearRect(0, 0, rect.width, rect.height);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, rect.width, rect.height);
+  for (const image of images) {
+    context.drawImage(image.image, image.x, image.y, image.width, image.height);
+  }
+  for (const stroke of strokes) {
+    drawStroke(context, stroke);
+  }
+}
+
 export function ComposerSketchPad({ onAttach, onClose }: ComposerSketchPadProps): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imagesRef = useRef<CanvasImage[]>([]);
@@ -32,50 +62,24 @@ export function ComposerSketchPad({ onAttach, onClose }: ComposerSketchPadProps)
   const [hasContent, setHasContent] = useState(false);
   const [capturing, setCapturing] = useState(false);
 
-  const redraw = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) {
-      return;
-    }
-    const rect = canvas.getBoundingClientRect();
-    const scale = window.devicePixelRatio || 1;
-    const nextWidth = Math.max(1, Math.floor(rect.width * scale));
-    const nextHeight = Math.max(1, Math.floor(rect.height * scale));
-
-    if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
-      canvas.width = nextWidth;
-      canvas.height = nextHeight;
-    }
-
-    const context = canvas.getContext("2d");
-    if (!context) {
-      return;
-    }
-    context.setTransform(scale, 0, 0, scale, 0, 0);
-    context.clearRect(0, 0, rect.width, rect.height);
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, rect.width, rect.height);
-    for (const image of imagesRef.current) {
-      context.drawImage(image.image, image.x, image.y, image.width, image.height);
-    }
-    for (const stroke of strokesRef.current) {
-      drawStroke(context, stroke);
-    }
-  }, []);
+  function redraw(): void {
+    paintSketch(canvasRef.current, imagesRef.current, strokesRef.current);
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
       return;
     }
-    const observer = new ResizeObserver(() => redraw());
+    const paint = (): void => paintSketch(canvas, imagesRef.current, strokesRef.current);
+    const observer = new ResizeObserver(paint);
     observer.observe(canvas);
     requestAnimationFrame(() => {
       canvas.focus();
-      redraw();
+      paint();
     });
     return () => observer.disconnect();
-  }, [redraw]);
+  }, []);
 
   useEffect(
     () => () => {
