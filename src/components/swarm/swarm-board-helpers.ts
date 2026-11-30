@@ -114,13 +114,13 @@ export function boardKindLabel(kind: SwarmBoardEntryKind): string {
 export function boardKindChipClass(kind: SwarmBoardEntryKind): string | undefined {
   switch (kind) {
     case "task":
-      return "bg-sky-500/10 text-sky-700 dark:text-sky-400";
+      return "bg-tone-info/10 text-tone-info-fg";
     case "handoff":
-      return "bg-violet-500/10 text-violet-700 dark:text-violet-400";
+      return "bg-owner-violet/10 text-owner-violet-fg";
     case "claim":
-      return "bg-amber-500/10 text-amber-700 dark:text-amber-400";
+      return "bg-tone-warning/10 text-tone-warning-fg";
     case "final_answer":
-      return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+      return "bg-tone-success/10 text-tone-success-fg";
     case "message":
     case "lifecycle":
       return undefined;

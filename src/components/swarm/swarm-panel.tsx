@@ -165,20 +165,20 @@ function SwarmPanelContent({
   const statusBadge = snapshot.isLive
     ? {
         label: "Live",
-        dotClass: "bg-emerald-500 animate-pulse",
-        textClass: "text-emerald-700 dark:text-emerald-400",
+        dotClass: "bg-tone-success animate-pulse",
+        textClass: "text-tone-success-fg",
       }
     : threadRunning
       ? {
           label: "Working",
-          dotClass: "bg-emerald-500 animate-pulse",
-          textClass: "text-emerald-700 dark:text-emerald-400",
+          dotClass: "bg-tone-success animate-pulse",
+          textClass: "text-tone-success-fg",
         }
       : hasAttention
         ? {
             label: "Attention",
-            dotClass: "bg-amber-500",
-            textClass: "text-amber-700 dark:text-amber-400",
+            dotClass: "bg-tone-warning",
+            textClass: "text-tone-warning-fg",
           }
         : {
             label: "Idle",
@@ -349,7 +349,7 @@ function TabCountBadge({
       className={cn(
         "inline-flex items-center justify-center font-mono text-xs font-medium tabular-nums",
         highlight
-          ? "rounded-full bg-amber-500/15 px-1.5 py-0.5 text-amber-700 ring-1 ring-amber-500/35 dark:text-amber-400"
+          ? "rounded-full bg-tone-warning/15 px-1.5 py-0.5 text-tone-warning-fg ring-1 ring-tone-warning/35"
           : "text-muted-foreground",
       )}
     >

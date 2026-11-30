@@ -76,21 +76,11 @@ function McpAuthCard({
             </div>
             {!isComplete && (
               <div className="flex shrink-0 items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isAuthenticating}
-                  onClick={() => void onSkip(request.id)}
-                >
+                <Button variant="outline" size="sm" disabled={isAuthenticating} onClick={() => void onSkip(request.id)}>
                   Skip
                 </Button>
                 {request.authType === "oauth" && (
-                  <Button
-                    variant="accent"
-                    size="sm"
-                    disabled={isAuthenticating}
-                    onClick={handleOAuthClick}
-                  >
+                  <Button variant="accent" size="sm" disabled={isAuthenticating} onClick={handleOAuthClick}>
                     {isAuthenticating ? (
                       <>
                         <Loader2 className="size-4 animate-spin" />
@@ -122,7 +112,7 @@ function McpAuthCard({
                   type="password"
                   placeholder={request.apiKeyLabel ?? `Enter ${displayName} API key`}
                   value={apiKey}
-                  className="flex h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 py-1 text-base transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={isAuthenticating}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setApiKey(e.target.value)}
                   onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {

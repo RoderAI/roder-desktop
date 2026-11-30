@@ -2,10 +2,10 @@ import { ArrowUpRight, Check, ChevronRight, CircleDot, X } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { MessageContent } from "@/components/message-content";
 import { computeOwnerInitials, formatOwnerDisplayLabel, ownerAccent } from "@/components/swarm/swarm-ui-format";
+import { OwnerInitialsChip } from "@/components/swarm/swarm-ui-shared";
 import { ShimmerText } from "@/components/tool-timeline-shared";
 import type { ToolDisclosureControlProps } from "@/components/tool-disclosure-control";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import type { ConversationMessage } from "@/types/roder";
 
 export type OrchestratorSubagentsCardProps = ToolDisclosureControlProps & {
@@ -162,15 +162,7 @@ function RowSummaryContent({
 }): React.JSX.Element {
   return (
     <>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] font-mono text-[9px] font-semibold tracking-tight ring-1 ring-inset",
-          badgeClass,
-        )}
-      >
-        {initials}
-      </span>
+      <OwnerInitialsChip badgeClass={badgeClass}>{initials}</OwnerInitialsChip>
       <span className="min-w-0 truncate text-sm font-medium text-foreground" title={rawTitle}>
         {displayTitle}
       </span>
@@ -189,7 +181,7 @@ function RowStatusIndicator({ status }: { status: RowStatus }): React.JSX.Elemen
   if (status === "running") {
     return (
       <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
-        <CircleDot aria-hidden="true" className="size-3 text-emerald-600 dark:text-emerald-400" />
+        <CircleDot aria-hidden="true" className="size-3 text-tone-success-fg" />
         <ShimmerText>Running</ShimmerText>
       </span>
     );
@@ -204,7 +196,7 @@ function RowStatusIndicator({ status }: { status: RowStatus }): React.JSX.Elemen
   }
   return (
     <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground">
-      <Check aria-hidden="true" className="size-3 text-emerald-600/80 dark:text-emerald-400/80" />
+      <Check aria-hidden="true" className="size-3 text-tone-success-fg/80" />
       Done
     </span>
   );

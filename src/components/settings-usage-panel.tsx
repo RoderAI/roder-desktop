@@ -1,4 +1,5 @@
-import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, RefreshCcw, Search } from "lucide-react";
+import { ArrowDown, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, RefreshCcw, Search } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -294,7 +295,7 @@ function DailyUsage({
         <Card className="flex flex-col gap-6 p-5 @2xl:flex-row @2xl:items-end">
           <div className="min-w-0 @2xl:w-80 @2xl:flex-none">
             <div className="flex items-center gap-2">
-              <span className="size-1.5 rounded-[2px] bg-emerald-500" />
+              <span className="size-1.5 rounded-sm bg-emerald-500" />
               <Caption>{cost ? "Estimated API cost" : "Processed tokens"}</Caption>
             </div>
             <p className="mt-1 text-4xl leading-tight font-semibold tabular-nums" data-usage-total="">
@@ -448,7 +449,16 @@ function PlanLimits({ refreshCount }: { refreshCount: number }): React.JSX.Eleme
   );
 }
 
-function PlanLimitCard({ provider, now }: { provider: PlanLimitProvider; now: number }): React.JSX.Element {
+export function isProviderSignInMessage(message: string | null | undefined): boolean {
+  if (!message) {
+    return false;
+  }
+  return /\bsign in\b|\bsession expired\b/iu.test(message);
+}
+
+export function PlanLimitCard({ provider, now }: { provider: PlanLimitProvider; now: number }): React.JSX.Element {
+  const isActionableAuthMessage = !provider.windows.length && isProviderSignInMessage(provider.message);
+
   return (
     <Card className="flex min-h-20 flex-col gap-3 p-3" data-plan-limits={provider.id}>
       <div className="flex items-baseline justify-between gap-3">
@@ -477,15 +487,28 @@ function PlanLimitCard({ provider, now }: { provider: PlanLimitProvider; now: nu
         </div>
       ))}
       {provider.message ? (
-        <p
-          className={cn(
-            "text-xs font-normal",
-            provider.windows.length ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300",
-          )}
-          data-plan-limits-message=""
-        >
-          {provider.message}
-        </p>
+        isActionableAuthMessage ? (
+          <Link
+            to="/settings/$section"
+            params={{ section: "providers" }}
+            search={true}
+            className="inline-flex items-center gap-1 self-start rounded-md text-xs font-medium text-amber-700 underline decoration-amber-700/40 underline-offset-2 transition-colors hover:text-amber-800 hover:decoration-amber-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-amber-300 dark:decoration-amber-300/40 dark:hover:text-amber-200"
+            data-plan-limits-message=""
+          >
+            <span>{provider.message}</span>
+            <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
+          </Link>
+        ) : (
+          <p
+            className={cn(
+              "text-xs font-normal",
+              provider.windows.length ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300",
+            )}
+            data-plan-limits-message=""
+          >
+            {provider.message}
+          </p>
+        )
       ) : null}
       {provider.readAt ? (
         <p className="mt-auto text-xs font-normal text-muted-foreground">

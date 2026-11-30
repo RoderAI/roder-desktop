@@ -17,6 +17,14 @@ import { sparseHistorySegments } from "@/lib/sparse-transcript-history";
 import { messagesFromThread } from "@/lib/roder-thread";
 import { TranscriptNavigation } from "@/components/transcript-navigation";
 import {
+  findTranscriptMatches,
+  shouldInterceptTranscriptFind,
+  stepTranscriptFindIndex,
+  syncTranscriptFindHighlights,
+  TranscriptFindBar,
+  type TranscriptFindMatch,
+} from "@/components/transcript-find-bar";
+import {
   activeTranscriptNavigationId,
   buildTranscriptNavigation,
   transcriptNavigationTarget,
@@ -48,7 +56,6 @@ import {
   reconcileTranscriptRows,
   transcriptNestedDisclosureKey,
   transcriptRowDisclosureKeys,
-  transcriptRowsSearchText,
   type TranscriptEntryRow,
   type TranscriptRow,
 } from "@/lib/transcript-rows";
@@ -156,6 +163,10 @@ export function Transcript({
   const [pinnedToEnd, setPinnedToEnd] = useState(true);
   const [selectedNavigation, setSelectedNavigation] = useState<{ threadKey: string; id: string } | null>(null);
   const [navigationError, setNavigationError] = useState<{ threadKey: string; message: string } | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findMatchIndex, setFindMatchIndex] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
 
   const messageVersion = useMemo(() => {
     const lastMessage = messages.at(-1);
@@ -294,6 +305,7 @@ export function Transcript({
     estimateSize: estimateTranscriptVirtualRowSize,
     getItemKey: getTranscriptRowKey,
     getScrollElement: getTranscriptScrollElement,
+    initialRect: { width: 768, height: 600 },
     onChange: handleVirtualizerChange,
     // A history slot is a bounded page, not one message. Avoid fetching eight pages
     // on either side of the viewport merely because the live tail uses that overscan.
@@ -650,24 +662,100 @@ export function Transcript({
   }, [followSignal, reportCanScrollToBottom, scheduleScrollToEnd, setPinnedToEndState, transcriptVersion]);
 
   const virtualItems = rowVirtualizer.getVirtualItems();
-  // Key the memo on the mounted row keys (not virtualItems identity) so plain
-  // scroll frames that keep the same rows mounted skip the rebuild entirely.
-  const mountedRowKeysVersion = useMemo(
-    () => virtualItems.map((virtualItem) => String(virtualItem.key)).join("\u0000"),
-    [virtualItems],
-  );
-  const transcriptSearchText = useMemo(() => {
-    const mountedRowKeys = new Set(mountedRowKeysVersion ? mountedRowKeysVersion.split("\u0000") : []);
-    return transcriptRowsSearchText(transcriptRows, {
-      excludedRowKeys: mountedRowKeys,
-    });
-  }, [mountedRowKeysVersion, transcriptRows]);
+  const findMatches = findOpen && findQuery ? findTranscriptMatches(transcriptRows, findQuery) : [];
+  const effectiveFindMatchIndex =
+    findMatches.length === 0 ? -1 : Math.min(Math.max(findMatchIndex, 0), findMatches.length - 1);
+  const activeFindMatch: TranscriptFindMatch | null =
+    effectiveFindMatchIndex >= 0 ? findMatches[effectiveFindMatchIndex] : null;
+  const matchedFindRowIndices = new Set(findMatches.map((match) => match.rowIndex));
   const suppressAutoFollowScrollbar = transcriptHasActiveStreaming && pinnedToEnd;
   const navigationItems = buildTranscriptNavigation(transcriptRows);
   const selectedNavigationId = selectedNavigation?.threadKey === scrollStateKey ? selectedNavigation.id : null;
   const activeNavigationId =
     selectedNavigationId ??
     activeTranscriptNavigationId(navigationItems, rowVirtualizer.range?.startIndex ?? 0, pinnedToEnd);
+
+  function jumpToFindMatch(match: TranscriptFindMatch | null): void {
+    if (!match) {
+      return;
+    }
+    cancelPendingScrollFrame();
+    historyAnchorRef.current = null;
+    scrollObservationVersionRef.current += 1;
+    rowVirtualizer.cancelScroll();
+    userScrollIntentRef.current = false;
+    setPinnedToEndState(false);
+    rowVirtualizer.scrollToIndex(match.rowIndex, { align: "center" });
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+      return;
+    }
+    function handleWindowKeyDown(event: globalThis.KeyboardEvent): void {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        if (!shouldInterceptTranscriptFind(event.target)) {
+          return;
+        }
+        event.preventDefault();
+        setFindOpen(true);
+        requestAnimationFrame(() => {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        });
+        return;
+      }
+      if (findOpen && event.key === "Escape") {
+        event.preventDefault();
+        setFindOpen(false);
+      }
+    }
+    window.addEventListener("keydown", handleWindowKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleWindowKeyDown);
+    };
+  }, [findOpen]);
+
+  const mountedRangeKey = virtualItems.map((item) => item.index).join(",");
+  const activeFindRowIndex = activeFindMatch?.rowIndex ?? -1;
+  const activeFindMatchInRow = activeFindMatch?.matchIndexInRow ?? -1;
+  useEffect(() => {
+    if (!findOpen || !findQuery) {
+      return syncTranscriptFindHighlights(null, "", null);
+    }
+    const targetMatch =
+      activeFindRowIndex >= 0 && activeFindMatchInRow >= 0
+        ? {
+            rowIndex: activeFindRowIndex,
+            rowKey: "",
+            matchIndexInRow: activeFindMatchInRow,
+            start: 0,
+            length: findQuery.length,
+          }
+        : null;
+    return syncTranscriptFindHighlights(viewportRef.current, findQuery, targetMatch);
+  }, [findOpen, findQuery, activeFindRowIndex, activeFindMatchInRow, mountedRangeKey]);
+
+  function handleFindQueryChange(nextQuery: string): void {
+    setFindQuery(nextQuery);
+    setFindMatchIndex(0);
+    if (!nextQuery) {
+      return;
+    }
+    const nextMatches = findTranscriptMatches(transcriptRows, nextQuery);
+    if (nextMatches.length > 0) {
+      jumpToFindMatch(nextMatches[0]);
+    }
+  }
+
+  function handleStepFind(delta: 1 | -1): void {
+    const nextIndex = stepTranscriptFindIndex(effectiveFindMatchIndex, findMatches.length, delta);
+    if (nextIndex < 0) {
+      return;
+    }
+    setFindMatchIndex(nextIndex);
+    jumpToFindMatch(findMatches[nextIndex]);
+  }
 
   useLayoutEffect(() => {
     const pending = pendingNavigationRef.current;
@@ -708,7 +796,17 @@ export function Transcript({
 
   return (
     <div className="relative min-h-0 flex-1">
-      <TranscriptSearchMirror text={transcriptSearchText} />
+      <TranscriptFindBar
+        open={findOpen}
+        query={findQuery}
+        matchCount={findMatches.length}
+        activeMatchIndex={effectiveFindMatchIndex}
+        inputRef={findInputRef}
+        onQueryChange={handleFindQueryChange}
+        onNext={() => handleStepFind(1)}
+        onPrevious={() => handleStepFind(-1)}
+        onClose={() => setFindOpen(false)}
+      />
       <TranscriptWorkingLiveRegion active={showWorkingIndicator} caption={workingStatus} />
       {navigationError?.threadKey === scrollStateKey && (
         <p role="alert" className="absolute left-8 top-2 z-30 rounded bg-popover px-3 py-2 text-sm">
@@ -760,9 +858,18 @@ export function Transcript({
               }
               const rowKey = String(virtualItem.key);
               const rowSpacing = transcriptRowSpacing(row);
+              const isFindMatchedRow = matchedFindRowIndices.has(virtualItem.index);
+              const isActiveFindRow = activeFindMatch?.rowIndex === virtualItem.index;
               return (
                 <div
-                  className={cn("flow-root", rowSpacing)}
+                  className={cn(
+                    "flow-root",
+                    rowSpacing,
+                    isFindMatchedRow && "rounded-lg bg-primary/5 ring-1 ring-primary/25",
+                    isActiveFindRow && "bg-primary/10 ring-primary/50",
+                  )}
+                  data-find-active={isActiveFindRow ? "true" : undefined}
+                  data-find-match={isFindMatchedRow ? "true" : undefined}
                   data-index={virtualItem.index}
                   key={rowKey}
                   ref={rowVirtualizer.measureElement}
@@ -1215,16 +1322,5 @@ function TranscriptWorkingLiveRegion({ active, caption }: { active: boolean; cap
     <output aria-live="polite" className="sr-only">
       {active ? caption || "Agent is working" : ""}
     </output>
-  );
-}
-
-function TranscriptSearchMirror({ text }: { text: string }): React.JSX.Element | null {
-  if (!text) {
-    return null;
-  }
-  return (
-    <pre aria-hidden="true" className="transcript-search-mirror">
-      {text}
-    </pre>
   );
 }
