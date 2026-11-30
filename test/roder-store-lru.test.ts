@@ -360,3 +360,21 @@ test("settling running threads on engine stop trims excess cached entries back t
   expect(Object.keys(store.getState().threadDetails)).toHaveLength(24);
   expect(store.getState().threadDetails[store.getState().activeThreadId]).toBeDefined();
 });
+
+test("realThreads deduplicates threads by id keeping newer updatedAt or later entry on tie", async () => {
+  const { realThreads } = await import("../src/stores/roder-store/helpers");
+
+  const result = realThreads([
+    { ...makeThread("demo-welcome"), updatedAt: 9999, preview: "demo" },
+    { ...makeThread("t1"), updatedAt: 100, preview: "older" },
+    { ...makeThread("t2"), updatedAt: 200, preview: "first-tie" },
+    { ...makeThread("t1"), updatedAt: 300, preview: "newer" },
+    { ...makeThread("t2"), updatedAt: 200, preview: "second-tie" },
+    { ...makeThread("t1"), updatedAt: 150, preview: "stale-later" },
+  ]);
+
+  expect(result.map((thread) => thread.id)).toEqual(["t1", "t2"]);
+  expect(result[0]?.preview).toBe("newer");
+  expect(result[0]?.updatedAt).toBe(300);
+  expect(result[1]?.preview).toBe("second-tie");
+});

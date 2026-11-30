@@ -984,3 +984,19 @@ test("SwarmPanel syncs header status badge with active thread running state", ()
   expect(idleHtml).toContain("Idle");
   expect(idleHtml).not.toContain("Working");
 });
+
+test("Connected SwarmPanel renders hydrator and content with distinct keys and zero console errors", () => {
+  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const html = renderToStaticMarkup(
+      React.createElement(SwarmPanel, {
+        threadId: "thread-connected-keys",
+        initialTab: "overview",
+      }),
+    );
+    expect(html).toContain("Swarm");
+    expect(errorSpy).not.toHaveBeenCalled();
+  } finally {
+    errorSpy.mockRestore();
+  }
+});

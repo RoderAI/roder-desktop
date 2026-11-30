@@ -1343,17 +1343,17 @@ export type DesignLayoutNode = {
   type: string;
   name: string;
   parentId?: string | null;
-  childIds: string[];
+  childIds?: string[];
   x: number;
   y: number;
   width: number;
   height: number;
-  problems: string[];
+  problems?: string[];
 };
 
 export type DesignSnapshotLayoutResult = {
   path: string;
-  nodes: DesignLayoutNode[];
+  nodes?: DesignLayoutNode[];
 };
 
 export type DesignVariablesResult = {

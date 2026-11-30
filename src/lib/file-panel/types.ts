@@ -13,6 +13,8 @@ export type FilePanelSelectionIntent = {
   id: number;
   workspaceId: string;
   indexedPath: FilePanelIndexedPath;
+  line?: number;
+  endLine?: number;
 };
 
 export type FilePanelRootItem = {

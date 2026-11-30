@@ -92,7 +92,17 @@ export function normalizePolicyMode(value: string | undefined): PolicyMode {
 }
 
 export function realThreads(threads: RoderThread[]): RoderThread[] {
-  return sortThreadsByUpdatedAt(threads.filter((thread) => !thread.id.startsWith("demo-")));
+  const deduped = new Map<string, RoderThread>();
+  for (const thread of threads) {
+    if (thread.id.startsWith("demo-")) {
+      continue;
+    }
+    const existing = deduped.get(thread.id);
+    if (!existing || thread.updatedAt >= existing.updatedAt) {
+      deduped.set(thread.id, thread);
+    }
+  }
+  return sortThreadsByUpdatedAt([...deduped.values()]);
 }
 
 export function firstThreadId(threads: RoderThread[], fallback: string): string {

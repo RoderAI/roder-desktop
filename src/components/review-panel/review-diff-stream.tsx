@@ -7,6 +7,7 @@ import { CenteredText, InlineText, PanelError } from "@/components/review-panel/
 import type { ReviewDiffOptions, ReviewDiffViewMode } from "@/components/review-panel/review-types";
 import type { ReviewDiffState, ReviewFile } from "@/hooks/use-review-changes";
 import { reviewFileTreeStatusLabel } from "@/lib/review-panel-ui";
+import { normalizeUnifiedDiffPatch } from "@/lib/tool-preview";
 import { cn } from "@/lib/utils";
 import type { HunkRecord, VcsChangeStatus } from "@/types/roder";
 
@@ -284,7 +285,7 @@ function DiffFileBody({
   }
   return (
     <PatchDiff
-      patch={diffState.patch}
+      patch={normalizeUnifiedDiffPatch(diffState.patch)}
       options={fileDiffOptions}
       renderHeaderPrefix={() => (
         <DiffFileCollapseButton collapsed={collapsed} filePath={file.path} onToggle={onCollapsedChange} />

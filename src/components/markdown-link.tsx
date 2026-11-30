@@ -54,6 +54,10 @@ export function dispatchOpenFilePanel(target: OpenFilePanelEventDetail): Pending
   return intent;
 }
 
+export function peekPendingOpenFileIntent(): PendingOpenFileIntent | null {
+  return latestPendingOpenFileIntent;
+}
+
 export function consumePendingOpenFileIntent(expectedId?: number): PendingOpenFileIntent | null {
   const current = latestPendingOpenFileIntent;
   if (!current) {
