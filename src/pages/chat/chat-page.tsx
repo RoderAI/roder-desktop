@@ -28,6 +28,8 @@ import { threadSelectionForRoute } from "@/lib/route-selection";
 import { threadTitle } from "@/lib/roder-thread";
 import { normalizeWorkspacePath, normalizedTimestamp, type FolderOption } from "@/lib/workspace-thread-options";
 import { mergedCommandDescriptors } from "@/lib/native-commands";
+import { collectOtherBackendModels } from "@/lib/model-picker";
+import { visibleModelsFor } from "@/lib/roder-models";
 import { claudeCommandCatalog, claudeMenuInvocation, type ClaudeMenuInvocation } from "@/lib/claude-code-menu";
 import type { CommandInvocation } from "@/lib/roder-commands";
 import { useActiveThreadMessages, useShowWorkingIndicator } from "@/hooks/use-roder-agent";
@@ -115,6 +117,13 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
       setClaudeMenu({ threadId: routeActiveThreadId, invocation: nativeMenu });
     }
   }
+  const providers = useRoderStore((state) => state.providers);
+  const otherBackendModels = collectOtherBackendModels({
+    activeBackend: agent.activeBackend,
+    agentBackends: agent.agentBackends,
+    roderModels: visibleModelsFor(agent.allModels, agent.hiddenModelIds),
+    roderProviders: providers,
+  });
   const history = useRoderStore((state) => state.threadHistoryByThread[routeActiveThreadId] ?? emptyThreadHistoryState);
   const loadOlderHistory = useRoderStore((state) => state.loadOlderThreadHistory);
   const reviewThread = useRoderStore(
@@ -317,10 +326,19 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
           {nativeModelPickerOpen && (
             <NativeModelPicker
               models={agent.models}
+              otherBackendModels={otherBackendModels}
               selectedModel={agent.selectedModel}
               selectedModelProvider={agent.selectedModelProvider}
               onDismiss={closeNativeModelPicker}
-              onSelect={selectNativeCommandModel}
+              onSelect={(modelId, modelProvider, targetBackend) => {
+                if (targetBackend && targetBackend !== agent.activeBackend) {
+                  void agent.selectAgentBackend(targetBackend).then(() => {
+                    selectNativeCommandModel(modelId, modelProvider);
+                  });
+                  return;
+                }
+                selectNativeCommandModel(modelId, modelProvider);
+              }}
             />
           )}
           <NativeCommandOutput output={nativeCommandOutput} />
@@ -350,6 +368,7 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
           )}
           <Composer
             activeThreadId={activeThreadId}
+            hasMessages={transcriptMessages.length > 0}
             attachmentContextKey={`${agent.selectedWorkspaceId}:${agent.selectedRootId}:${agent.selectedWorkspaceCwd}`}
             busy={activeThreadBusy}
             queueBusy={composerQueueBusy}

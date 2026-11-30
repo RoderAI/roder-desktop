@@ -145,6 +145,159 @@ test("stop-all reports when no processes were stopped", async () => {
   });
 });
 
+test("3-part /model switches backend and selects target model in one step", async () => {
+  const calls: string[] = [];
+  const { actions, outputs } = commandActions(calls);
+  actions.selectAgentBackend = async (backend) => {
+    calls.push(`select-backend:${backend}`);
+  };
+
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "model", arguments: "antigravity/google/gemini-2.5-pro" },
+    ipc: commandIpc(),
+    state: commandState({
+      activeBackend: "roder",
+      allBackendModels: [
+        {
+          id: "gemini-2.5-pro",
+          rawId: "gemini-2.5-pro",
+          name: "Gemini 2.5 Pro",
+          backend: "antigravity",
+          modelProvider: "antigravity",
+          upstreamProvider: "google",
+          modelRef: "antigravity/google/gemini-2.5-pro",
+        },
+      ],
+    }),
+  });
+
+  expect(calls).toEqual([
+    "close-model-picker",
+    "select-backend:antigravity",
+    "select-model:antigravity:gemini-2.5-pro",
+    "clear-output",
+  ]);
+  expect(outputs).toEqual([null]);
+});
+
+test("/backend, /compact, /goal set+clear, /fork, and /workflows route to native RPCs", async () => {
+  const calls: string[] = [];
+  const { actions, outputs } = commandActions(calls);
+  actions.selectAgentBackend = async (backend) => {
+    calls.push(`select-backend:${backend}`);
+  };
+  actions.selectThread = async (threadId) => {
+    calls.push(`select-thread:${threadId}`);
+  };
+  const ipc = {
+    ...commandIpc(),
+    setThreadGoal: async (threadId: string, params: { objective?: string }) => {
+      calls.push(`goal-set:${threadId}:${params.objective}`);
+      return {
+        goal: {
+          threadId,
+          objective: params.objective ?? "",
+          status: "active" as const,
+          tokensUsed: 0,
+          timeUsedSeconds: 0,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      };
+    },
+    clearThreadGoal: async (threadId: string) => {
+      calls.push(`goal-clear:${threadId}`);
+      return { cleared: true };
+    },
+    compactThread: async (threadId: string, turnId = "", preserveHint?: string) => {
+      calls.push(`compact:${threadId}:${turnId}:${preserveHint ?? ""}`);
+      return { compacted: true, estimatedTokensBefore: 5000, estimatedTokensAfter: 1200 };
+    },
+    forkThread: async (threadId: string, options?: { name?: string; fromTurnId?: string }) => {
+      calls.push(`fork:${threadId}:${options?.name ?? ""}`);
+      return {
+        thread: {
+          id: "thread-fork-2",
+          preview: "",
+          modelProvider: "openai",
+          model: "gpt-5.5",
+          createdAt: 1,
+          updatedAt: 1,
+          status: { type: "idle", activeTurnId: null, activeFlags: [] },
+          cwd: "/repo",
+          name: options?.name ?? "fork-1",
+        },
+        fork: {},
+      };
+    },
+    listWorkflows: async (options?: { threadId?: string }) => {
+      calls.push(`workflows:${options?.threadId ?? ""}`);
+      return {
+        runs: [
+          {
+            runId: "wf-1",
+            title: "Nightly audit",
+            status: "completed",
+            phaseCount: 2,
+            completedPhaseCount: 2,
+            agentCount: 4,
+            completedAgentCount: 4,
+          },
+        ],
+      };
+    },
+  };
+
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "backend", arguments: "codex" },
+    ipc,
+    state: commandState({ activeBackend: "roder" }),
+  });
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "compact", arguments: "keep plan" },
+    ipc,
+    state: commandState({ latestTurnId: "turn-9" }),
+  });
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "goal", arguments: "finish Track C" },
+    ipc,
+    state: commandState(),
+  });
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "goal", arguments: "clear" },
+    ipc,
+    state: commandState(),
+  });
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "fork", arguments: "alt-design" },
+    ipc,
+    state: commandState(),
+  });
+  await runNativeCommandInvocation({
+    actions,
+    invocation: { name: "workflows", arguments: "" },
+    ipc,
+    state: commandState(),
+  });
+
+  expect(calls).toContain("select-backend:codex");
+  expect(calls).toContain("compact:thread-1:turn-9:keep plan");
+  expect(calls).toContain("goal-set:thread-1:finish Track C");
+  expect(calls).toContain("goal-clear:thread-1");
+  expect(calls).toContain("fork:thread-1:alt-design");
+  expect(calls).toContain("select-thread:thread-fork-2");
+  expect(calls).toContain("workflows:thread-1");
+  expect(outputs.some((item) => item?.title === "Workflow runs" && item.rows?.[0]?.title === "Nightly audit")).toBe(
+    true,
+  );
+});
+
 function commandState(patch: Partial<Parameters<typeof runNativeCommandInvocation>[0]["state"]> = {}) {
   return {
     activeThreadBusy: false,

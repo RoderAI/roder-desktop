@@ -1,9 +1,24 @@
+import { Popover } from "@base-ui/react/popover";
 import { createEmptyHistoryState, registerHistory } from "@lexical/history";
-import { ArrowDown, ArrowUp, Loader2, Mic, Network, Pencil, Plus, Square, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  GitFork,
+  Loader2,
+  Mic,
+  Network,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+} from "lucide-react";
 import { AgentBackendPicker } from "@/components/agent-backend-picker";
 import { PiSessionControls } from "@/components/pi-session-controls";
 import { CloudMachinePicker, ThreadExecutionMachine } from "@/components/cloud-machine-picker";
 import { NewWorktreeCheckbox, WorktreeSetupProgress } from "@/components/new-worktree-controls";
+import { errorMessage } from "@/lib/error-message";
+import { roderIpc } from "@/lib/roder-ipc";
 import { useRoderStore } from "@/stores/roder-store";
 import { AttachmentPreparation, attachmentImageType, mergeAttachments } from "@/lib/attachment-preparation";
 import {
@@ -86,6 +101,7 @@ const scrollButtonAnimationStyle: ComposerScrollButtonStyle = {
 
 type ComposerProps = {
   activeThreadId: string;
+  hasMessages?: boolean;
   attachmentContextKey?: string;
   busy: boolean;
   queueBusy?: boolean;
@@ -137,6 +153,7 @@ async function imageFileToPngDataUrl(file: File): Promise<string> {
 
 export function Composer({
   activeThreadId,
+  hasMessages,
   attachmentContextKey = "",
   busy,
   queueBusy = busy,
@@ -173,6 +190,8 @@ export function Composer({
     (state) => state.threadDetails[activeThreadId] ?? state.threads.find((thread) => thread.id === activeThreadId),
   );
   const [prompt, setPrompt] = useState("");
+  const [forking, setForking] = useState(false);
+  const [forkError, setForkError] = useState<string | null>(null);
   // Guard only, never rendered: refs avoid synchronous setState inside the drain effect.
   const drainingQueuedPromptIdRef = useRef<string | null>(null);
   const steeringQueuedPromptIdRef = useRef<string | null>(null);
@@ -552,6 +571,39 @@ export function Composer({
         ? skillCompletionOptionId(skillCompletionListboxId, skillCompletion.highlightedSkillIndex)
         : undefined;
 
+  const threadHasMessages =
+    hasMessages ?? Boolean(activeThreadId && (activeThread?.messageCount ?? activeThread?.turns?.length ?? 0) > 0);
+  const placeholderText = busy
+    ? "Wait for the current run to finish"
+    : threadHasMessages
+      ? "Send follow-up"
+      : "Ask Roder to build, fix, or explore...";
+  const isPiThread = Boolean(
+    activeThread && (activeThread.agentBackend === "pi" || activeThread.modelProvider === "pi"),
+  );
+  const showNativeForkButton = Boolean(
+    activeThreadId && !isPiThread && (!activeThread?.agentBackend || activeThread.agentBackend === "roder"),
+  );
+
+  async function handleForkThread(): Promise<void> {
+    if (!activeThreadId || busy || forking) return;
+    setForking(true);
+    setForkError(null);
+    try {
+      const latestTurnId = activeThread?.turns?.at(-1)?.id;
+      const result = await roderIpc.forkThread(activeThreadId, {
+        fromTurnId: latestTurnId,
+      });
+      if (result?.thread?.id) {
+        await useRoderStore.getState().selectThread(result.thread.id);
+      }
+    } catch (error) {
+      setForkError(errorMessage(error));
+    } finally {
+      setForking(false);
+    }
+  }
+
   return (
     <div
       ref={speechLifecycleRef}
@@ -645,7 +697,7 @@ export function Composer({
             editor={skillPromptEditor}
             skills={skills}
             value={prompt}
-            placeholder={busy ? "Wait for the current run to finish" : "Send follow-up"}
+            placeholder={placeholderText}
             completionOpen={completionOpen}
             completionListboxId={activeCompletionListboxId}
             activeCompletionId={activeCompletionOptionId}
@@ -655,6 +707,11 @@ export function Composer({
             onPaste={handlePaste}
           />
           {recordingError && <div className="text-sm text-destructive px-1 pb-2">{recordingError}</div>}
+          {forkError && (
+            <div role="alert" className="text-sm text-destructive px-1 pb-2">
+              {forkError}
+            </div>
+          )}
           {preparingAttachments > 0 && (
             <div role="status" className="px-1 pb-2 text-sm text-muted-foreground">
               Preparing {preparingAttachments} attachment{preparingAttachments === 1 ? "" : "s"}...
@@ -667,8 +724,8 @@ export function Composer({
               ))}
             </div>
           )}
-          <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-1 @[520px]:gap-x-2">
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 @[520px]:flex-nowrap @[520px]:gap-1.5">
+          <div className="mt-1 flex min-w-0 flex-nowrap items-center justify-between gap-1.5 @[600px]:gap-2">
+            <div className="flex min-w-0 shrink items-center gap-1 @[600px]:gap-1.5">
               <DropdownMenu>
                 <DropdownMenuTrigger
                   variant="unstyled"
@@ -710,16 +767,52 @@ export function Composer({
                   <span className="truncate">Agent Swarm</span>
                 </Button>
               )}
-              {activeThreadId ? (
-                <ThreadExecutionMachine threadId={activeThreadId} />
-              ) : (
-                <>
-                  <CloudMachinePicker disabled={busy || activeBackend !== "roder"} />
-                  <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
-                </>
-              )}
+              <div className="hidden min-w-0 items-center gap-1.5 @[600px]:flex">
+                {activeThreadId ? (
+                  <ThreadExecutionMachine threadId={activeThreadId} />
+                ) : (
+                  <>
+                    <CloudMachinePicker disabled={busy || activeBackend !== "roder"} />
+                    <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
+                  </>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center @[600px]:hidden">
+                <Popover.Root>
+                  <Popover.Trigger
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "icon" }),
+                      "size-7 shrink-0 rounded-full text-muted-foreground data-[popup-open]:bg-accent data-[popup-open]:text-foreground",
+                    )}
+                    aria-label="Workspace and execution options"
+                    title="Workspace and execution options"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Positioner align="start" side="top" sideOffset={8} className="z-50">
+                      <Popover.Popup
+                        aria-label="Workspace and execution options"
+                        className="flex min-w-60 flex-col gap-2 rounded-xl bg-popover p-3 text-base text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
+                      >
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          Workspace options
+                        </p>
+                        {activeThreadId ? (
+                          <ThreadExecutionMachine threadId={activeThreadId} />
+                        ) : (
+                          <>
+                            <CloudMachinePicker disabled={busy || activeBackend !== "roder"} className="max-w-full" />
+                            <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
+                          </>
+                        )}
+                      </Popover.Popup>
+                    </Popover.Positioner>
+                  </Popover.Portal>
+                </Popover.Root>
+              </div>
             </div>
-            <div className="ml-auto flex min-w-0 max-w-full items-center gap-1 @[520px]:gap-1.5">
+            <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 @[520px]:gap-1.5">
               <Button
                 variant="ghost"
                 size="icon"
@@ -740,13 +833,27 @@ export function Composer({
                 )}
               </Button>
               <AgentBackendPicker disabled={busy || roderAgentThread} />
-              {activeThread && (activeThread.agentBackend === "pi" || activeThread.modelProvider === "pi") && (
+              {isPiThread && activeThread && (
                 <PiSessionControls
                   key={activeThread.id}
                   threadId={activeThread.id}
                   turnId={activeThread.status.activeTurnId ?? null}
                   busy={busy}
                 />
+              )}
+              {showNativeForkButton && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 rounded-full text-muted-foreground hover:text-foreground @[520px]:size-8"
+                  disabled={busy || forking}
+                  aria-label="Fork thread"
+                  title="Fork thread into a new branch"
+                  onClick={() => void handleForkThread()}
+                >
+                  {forking ? <Loader2 className="size-3.5 animate-spin" /> : <GitFork className="size-3.5" />}
+                </Button>
               )}
               <ModelPicker
                 disabled={Boolean(activeThreadId) && activeBackend === "claude-code"}

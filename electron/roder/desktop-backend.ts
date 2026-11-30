@@ -11,6 +11,9 @@ export type ExternalBackendModelRecord = {
   description?: string;
   backend?: string;
   modelProvider: string;
+  upstreamProvider?: string;
+  modelRef?: string;
+  contextWindow?: number | null;
   defaultReasoningEffort?: string;
   reasoningEfforts?: string[];
   isDefault?: boolean;

@@ -1,8 +1,20 @@
-import type { CommandDescriptor, RoderModel } from "@/types/roder";
+import type { AgentBackendId, CommandDescriptor, RoderModel } from "@/types/roder";
+import { BACKEND_IDS, formatModelRef, normalizeAgentBackendId, parseModelRef } from "@/lib/model-ref";
 import type { NativeCommandOutput } from "@/lib/native-command-formatters";
 import { errorOutput, infoOutput, warningOutput } from "@/lib/native-command-formatters";
 
-export type NativeCommandKind = "model" | "clear" | "retry" | "agents" | "tasks" | "processes" | "goal";
+export type NativeCommandKind =
+  | "model"
+  | "backend"
+  | "compact"
+  | "fork"
+  | "workflows"
+  | "clear"
+  | "retry"
+  | "agents"
+  | "tasks"
+  | "processes"
+  | "goal";
 
 export type NativeCommandDefinition = {
   name: string;
@@ -20,7 +32,11 @@ export type NativeCommandInvocation = {
 export type NativeCommandResult =
   | { type: "output"; output: NativeCommandOutput }
   | { type: "openModelPicker" }
-  | { type: "selectModel"; modelId: string; modelProvider: string }
+  | { type: "selectModel"; modelId: string; modelProvider: string; backend?: AgentBackendId }
+  | { type: "backend"; backend?: AgentBackendId }
+  | { type: "compact"; preserveHint?: string }
+  | { type: "fork"; name?: string }
+  | { type: "workflows" }
   | { type: "clear" }
   | { type: "retry" }
   | { type: "agents" }
@@ -28,14 +44,39 @@ export type NativeCommandResult =
   | { type: "processes"; includeCompleted: boolean }
   | { type: "stopProcess"; processId: string }
   | { type: "stopAllProcesses" }
-  | { type: "goal"; objective: string };
+  | { type: "goal"; objective: string }
+  | { type: "clearGoal" };
 
 export const nativeCommandDefinitions: NativeCommandDefinition[] = [
   {
     name: "model",
     description: "Show or change the active model.",
-    argumentHint: "[model-id]",
+    argumentHint: "[backend/provider/model-id]",
     kind: "model",
+  },
+  {
+    name: "backend",
+    description: "Show or switch the active agent backend.",
+    argumentHint: "[roder|codex|claude-code|pi|antigravity]",
+    kind: "backend",
+  },
+  {
+    name: "compact",
+    description: "Compact the active thread context.",
+    argumentHint: "[preserve-hint]",
+    kind: "compact",
+  },
+  {
+    name: "fork",
+    description: "Fork the active thread into a new branch.",
+    argumentHint: "[name]",
+    kind: "fork",
+  },
+  {
+    name: "workflows",
+    description: "List dynamic workflow runs.",
+    argumentHint: null,
+    kind: "workflows",
   },
   {
     name: "clear",
@@ -63,8 +104,8 @@ export const nativeCommandDefinitions: NativeCommandDefinition[] = [
   },
   {
     name: "goal",
-    description: "Set a new goal for the active thread.",
-    argumentHint: "<objective>",
+    description: "Set or clear the goal for the active thread.",
+    argumentHint: "<objective>|clear",
     kind: "goal",
   },
   {
@@ -113,10 +154,22 @@ export function nativeCommandInvocation(
   return definition ? { name, arguments: argumentsText, definition } : null;
 }
 
-export function planNativeCommand(invocation: NativeCommandInvocation, models: RoderModel[] = []): NativeCommandResult {
+export function planNativeCommand(
+  invocation: NativeCommandInvocation,
+  models: RoderModel[] = [],
+  options: { allBackendModels?: RoderModel[] } = {},
+): NativeCommandResult {
   switch (invocation.definition.kind) {
     case "model":
-      return planModelCommand(invocation.arguments, models);
+      return planModelCommand(invocation.arguments, models, options.allBackendModels ?? []);
+    case "backend":
+      return planBackendCommand(invocation.arguments);
+    case "compact":
+      return { type: "compact", preserveHint: invocation.arguments.trim() || undefined };
+    case "fork":
+      return { type: "fork", name: invocation.arguments.trim() || undefined };
+    case "workflows":
+      return { type: "workflows" };
     case "clear":
       return { type: "clear" };
     case "retry":
@@ -132,25 +185,98 @@ export function planNativeCommand(invocation: NativeCommandInvocation, models: R
   }
 }
 
-function planModelCommand(argumentsText: string, models: RoderModel[]): NativeCommandResult {
-  const modelId = argumentsText.trim();
-  if (!modelId) {
+function planModelCommand(
+  argumentsText: string,
+  models: RoderModel[],
+  allBackendModels: RoderModel[],
+): NativeCommandResult {
+  const query = argumentsText.trim();
+  if (!query) {
     return { type: "openModelPicker" };
   }
-  const model = models.find(
-    (candidate) => candidate.id === modelId || candidate.name === modelId || candidate.displayName === modelId,
-  );
-  if (!model) {
+
+  const normalizedQuery = query.toLowerCase();
+  const matchInCatalog = (catalog: RoderModel[]) =>
+    catalog.find(
+      (candidate) =>
+        candidate.id === query ||
+        candidate.name === query ||
+        candidate.displayName === query ||
+        (candidate.modelRef && candidate.modelRef.toLowerCase() === normalizedQuery) ||
+        formatModelRef(candidate).toLowerCase() === normalizedQuery,
+    );
+
+  const directMatch = matchInCatalog(models);
+  if (directMatch) {
     return {
-      type: "output",
-      output: errorOutput("Model not found", `No configured model matches ${modelId}.`),
+      type: "selectModel",
+      modelId: directMatch.id,
+      modelProvider: directMatch.modelProvider,
+      ...(directMatch.backend ? { backend: directMatch.backend } : {}),
     };
   }
+
+  const parsedRef = parseModelRef(query);
+  if (parsedRef) {
+    const combinedCatalog = [...models, ...allBackendModels];
+    const catalogMatch = combinedCatalog.find((candidate) => {
+      const candidateBackend = candidate.backend ?? "roder";
+      if (candidateBackend !== parsedRef.backend) return false;
+      const candidateProvider = (candidate.upstreamProvider || candidate.modelProvider).toLowerCase();
+      if (candidateProvider !== parsedRef.provider.toLowerCase()) return false;
+      return (
+        candidate.rawId === parsedRef.modelId ||
+        candidate.id === parsedRef.modelId ||
+        candidate.id === `${parsedRef.provider}/${parsedRef.modelId}`
+      );
+    });
+    if (catalogMatch) {
+      return {
+        type: "selectModel",
+        modelId: catalogMatch.id,
+        modelProvider: catalogMatch.modelProvider,
+        backend: parsedRef.backend,
+      };
+    }
+    const modelId = parsedRef.backend === "pi" ? `${parsedRef.provider}/${parsedRef.modelId}` : parsedRef.modelId;
+    const modelProvider = parsedRef.backend === "roder" ? parsedRef.provider : parsedRef.backend;
+    return {
+      type: "selectModel",
+      modelId,
+      modelProvider,
+      backend: parsedRef.backend,
+    };
+  }
+
+  const crossBackendMatch = matchInCatalog(allBackendModels);
+  if (crossBackendMatch) {
+    return {
+      type: "selectModel",
+      modelId: crossBackendMatch.id,
+      modelProvider: crossBackendMatch.modelProvider,
+      backend: crossBackendMatch.backend ?? "roder",
+    };
+  }
+
   return {
-    type: "selectModel",
-    modelId: model.id,
-    modelProvider: model.modelProvider,
+    type: "output",
+    output: errorOutput("Model not found", `No configured model matches ${query}.`),
   };
+}
+
+function planBackendCommand(argumentsText: string): NativeCommandResult {
+  const trimmed = argumentsText.trim();
+  if (!trimmed) {
+    return { type: "backend" };
+  }
+  const backend = normalizeAgentBackendId(trimmed);
+  if (!backend) {
+    return {
+      type: "output",
+      output: errorOutput("Unknown backend", `Use /backend [${BACKEND_IDS.join("|")}].`),
+    };
+  }
+  return { type: "backend", backend };
 }
 
 function planProcessesCommand(argumentsText: string): NativeCommandResult {
@@ -185,8 +311,11 @@ function planGoalCommand(argumentsText: string): NativeCommandResult {
   if (!objective) {
     return {
       type: "output",
-      output: infoOutput("Goal required", "Use /goal <objective> to set a new goal for this thread."),
+      output: infoOutput("Goal required", "Use /goal <objective> or /goal clear."),
     };
+  }
+  if (objective.toLowerCase() === "clear") {
+    return { type: "clearGoal" };
   }
   return { type: "goal", objective };
 }

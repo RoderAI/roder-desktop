@@ -1,4 +1,11 @@
-import type { AgentDescriptor, ProcessDescriptor, TaskHandle } from "@/types/roder";
+import type {
+  AgentBackendId,
+  AgentBackendStatus,
+  AgentDescriptor,
+  ProcessDescriptor,
+  TaskHandle,
+  WorkflowRunSummary,
+} from "@/types/roder";
 
 export type NativeCommandOutputTone = "info" | "success" | "warning" | "error";
 
@@ -76,6 +83,57 @@ export function formatProcessesOutput(processes: ProcessDescriptor[]): NativeCom
       title: shortId(process.processId),
       detail: processDetail(process),
       meta: processStateLabel(process.state),
+    })),
+  };
+}
+
+export function formatWorkflowsOutput(runs: WorkflowRunSummary[]): NativeCommandOutput {
+  if (runs.length === 0) {
+    return infoOutput("No workflow runs recorded.");
+  }
+  return {
+    title: "Workflow runs",
+    tone: "info",
+    rows: runs.map((run) => {
+      const parts: string[] = [];
+      if (typeof run.phaseCount === "number" && run.phaseCount > 0) {
+        parts.push(`${run.completedPhaseCount ?? 0}/${run.phaseCount} phases`);
+      }
+      if (typeof run.agentCount === "number" && run.agentCount > 0) {
+        parts.push(`${run.completedAgentCount ?? 0}/${run.agentCount} agents`);
+      }
+      if (typeof run.failedAgentCount === "number" && run.failedAgentCount > 0) {
+        parts.push(`${run.failedAgentCount} failed`);
+      }
+      return {
+        id: run.runId,
+        title: run.title || shortId(run.runId),
+        detail: parts.length > 0 ? parts.join(" · ") : run.runId,
+        meta: run.status,
+      };
+    }),
+  };
+}
+
+export function formatBackendsOutput(
+  activeBackend: AgentBackendId,
+  backends: Partial<
+    Record<AgentBackendId, Pick<AgentBackendStatus, "id" | "name" | "connected" | "state" | "modelCount">>
+  >,
+): NativeCommandOutput {
+  const entries = Object.values(backends).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+  if (entries.length === 0) {
+    return infoOutput("Active backend", activeBackend);
+  }
+  return {
+    title: "Agent backends",
+    body: `Active: ${activeBackend}. Use /backend <roder|codex|claude-code|pi|antigravity> to switch.`,
+    tone: "info",
+    rows: entries.map((backend) => ({
+      id: backend.id,
+      title: backend.id === activeBackend ? `${backend.name} (active)` : backend.name,
+      detail: backend.id === "roder" ? "Native runtime" : `${backend.modelCount} models`,
+      meta: backend.connected ? "connected" : backend.state,
     })),
   };
 }
