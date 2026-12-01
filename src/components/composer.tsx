@@ -127,6 +127,7 @@ type ComposerProps = {
   selectedSelectionMode: ModelSelectionMode;
   agentSwarmMode: boolean;
   agentSwarmModeAvailable: boolean;
+  fastMode: boolean;
   selectedReasoning: ReasoningEffort;
   attachments: DesktopAttachment[];
   queuedPrompts: QueuedPrompt[];
@@ -135,6 +136,7 @@ type ComposerProps = {
   onSelectedModelChange: (model: string, provider?: string) => void;
   onSelectedAutoModelChange: (optionId: string) => void;
   onAgentSwarmModeChange: (enabled: boolean) => void;
+  onFastModeChange: (enabled: boolean) => void;
   onSelectedReasoningChange: (reasoning: ReasoningEffort) => void;
   onScrollToBottom: () => void;
   onAttachmentsChange: (attachments: DesktopAttachment[]) => void;
@@ -180,6 +182,7 @@ export function Composer({
   selectedSelectionMode,
   agentSwarmMode,
   agentSwarmModeAvailable,
+  fastMode,
   selectedReasoning,
   attachments,
   queuedPrompts,
@@ -188,6 +191,7 @@ export function Composer({
   onSelectedModelChange,
   onSelectedAutoModelChange,
   onAgentSwarmModeChange,
+  onFastModeChange,
   onSelectedReasoningChange,
   onScrollToBottom,
   onAttachmentsChange,
@@ -870,6 +874,7 @@ export function Composer({
             forking={forking}
             agentSwarmMode={agentSwarmMode}
             agentSwarmModeAvailable={agentSwarmModeAvailable}
+            fastMode={fastMode}
             models={models}
             routingOptions={routingOptions}
             selectedModel={selectedModel}
@@ -887,6 +892,7 @@ export function Composer({
             onSelectedModelChange={onSelectedModelChange}
             onSelectedAutoModelChange={onSelectedAutoModelChange}
             onSelectedReasoningChange={onSelectedReasoningChange}
+            onFastModeChange={onFastModeChange}
             onSubmit={() => void submit()}
             onStop={() => void onStop()}
           />

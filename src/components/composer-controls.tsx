@@ -162,30 +162,24 @@ export function ComposerAgentSwarmModeMenuItem({
   );
 }
 
-export function ModelPicker({
-  disabled,
-  models,
-  routingOptions,
-  selectedModel,
-  selectedModelProvider,
-  selectedSelectionMode,
-  selectedReasoning,
-  onChange,
-  onAutoChange,
-  onReasoningChange,
-}: {
-  disabled?: boolean;
+export type ModelPickerSelectionInput = {
   models: RoderModel[];
   routingOptions: InferenceRoutingOptionDescriptor[];
   selectedModel: string;
   selectedModelProvider: string;
   selectedSelectionMode: ModelSelectionMode;
   selectedReasoning: ReasoningEffort;
-  onChange: (model: string, provider?: string) => void;
-  onAutoChange: (optionId: string) => void;
-  onReasoningChange: (reasoning: ReasoningEffort) => void;
-}): React.JSX.Element {
-  const [open, setOpen] = useState(false);
+};
+
+/** Resolves the picker catalog and the current selection the same way for every model picker. */
+export function useModelPickerSelection({
+  models,
+  routingOptions,
+  selectedModel,
+  selectedModelProvider,
+  selectedSelectionMode,
+  selectedReasoning,
+}: ModelPickerSelectionInput) {
   const providers = useRoderStore((state) => state.providers);
   const activeBackend = useRoderStore((state) => state.activeBackend) ?? "roder";
   const agentBackends = useRoderStore((state) => state.agentBackends);
@@ -248,6 +242,64 @@ export function ModelPicker({
   const reasoningChoices = reasoningEffortsFor(selectedModelItem);
   const shownReasoning = resolveReasoningEffort(selectedModelItem, selectedReasoning) ?? selectedReasoning;
   const showReasoningPicker = !selectedAutoItem && reasoningChoices.length > 0;
+
+  return {
+    activeBackend,
+    providers,
+    selectAgentBackend,
+    navigate,
+    groups,
+    selectedModelItem,
+    selectedAutoItem,
+    selected,
+    reasoningChoices,
+    shownReasoning,
+    showReasoningPicker,
+  };
+}
+
+export function ModelPicker({
+  disabled,
+  models,
+  routingOptions,
+  selectedModel,
+  selectedModelProvider,
+  selectedSelectionMode,
+  selectedReasoning,
+  onChange,
+  onAutoChange,
+  onReasoningChange,
+}: {
+  disabled?: boolean;
+  models: RoderModel[];
+  routingOptions: InferenceRoutingOptionDescriptor[];
+  selectedModel: string;
+  selectedModelProvider: string;
+  selectedSelectionMode: ModelSelectionMode;
+  selectedReasoning: ReasoningEffort;
+  onChange: (model: string, provider?: string) => void;
+  onAutoChange: (optionId: string) => void;
+  onReasoningChange: (reasoning: ReasoningEffort) => void;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const {
+    activeBackend,
+    providers,
+    selectAgentBackend,
+    navigate,
+    groups,
+    selected,
+    reasoningChoices,
+    shownReasoning,
+    showReasoningPicker,
+  } = useModelPickerSelection({
+    models,
+    routingOptions,
+    selectedModel,
+    selectedModelProvider,
+    selectedSelectionMode,
+    selectedReasoning,
+  });
 
   return (
     <div className="flex min-w-0 items-center gap-1 text-foreground @[520px]:gap-1.5">

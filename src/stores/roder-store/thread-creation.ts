@@ -14,6 +14,7 @@ import {
 import { upsertThread } from "@/lib/roder-thread";
 import { normalizeCwd, normalizeThreadCwd, normalizeThreadsCwd, upsertWorkspaceRecent } from "@/lib/roder-workspaces";
 import { runStaleEmptyThreadCleanup } from "@/lib/thread-cleanup";
+import { FAST_MODE_SERVICE_TIER, isFastModeTier, supportsFastMode } from "@/lib/unified-model-picker";
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
 import type { AgentBackendId } from "@/types/roder";
 import {
@@ -122,12 +123,22 @@ export async function createThreadForPrompt(
     requestedBackend !== "roder" ? requestedBackend : selectedProvider === "antigravity" ? "antigravity" : "roder";
   // The engine rejects an effort the model does not advertise, so send only one it accepts.
   const reasoning = resolveReasoningEffort(model, selectionSource.reasoning) ?? undefined;
+  const requestedFastMode = usePromptControls ? state.fastMode : (state.draftComposerPreferences.fastMode ?? false);
+  const fastMode =
+    requestedFastMode &&
+    !configuredAutoOptionId(selectionMode) &&
+    supportsFastMode(
+      model
+        ? { harness: resolvedBackend, item: { type: "model", model: { ...model, modelProvider: selectedProvider } } }
+        : undefined,
+    );
   const start = (worktreePath?: string) =>
     roderIpc.startThread(selectedModel, threadStartWorkspace(workspaceSelection), selectedProvider, reasoning, {
       cloudMachineId,
       worktreePath,
       ...(resolvedBackend === "roder" ? {} : { agentBackend: resolvedBackend }),
       ...(initialPrompt === undefined ? {} : { initialPrompt }),
+      ...(fastMode ? { serviceTier: FAST_MODE_SERVICE_TIER } : {}),
       selection:
         resolvedBackend === "roder" && configuredAutoOptionId(selectionMode)
           ? modelSelectChoice(selectionMode, selectionSource.reasoning, state.models)
@@ -183,12 +194,14 @@ export async function createThreadForPrompt(
       selectedReasoning: normalizeReasoningEffort(result.reasoning || reasoning),
       selectedPolicyMode: policyMode ?? current.defaultPolicyMode,
       agentSwarmMode: current.agentSwarmMode,
+      fastMode,
       threadControlsByThread: setThreadControls(current.threadControlsByThread, threadWithPreview.id, {
         model: threadWithPreview.model || result.model || selectedModel,
         modelProvider: threadWithPreview.modelProvider || selectedProvider || current.defaultModelProvider,
         reasoning: normalizeReasoningEffort(result.reasoning || reasoning),
         policyMode,
         agentSwarmMode: current.agentSwarmMode,
+        fastMode,
         selectionMode: resolvedSelectionMode,
       }),
       workspaceRecents: upsertWorkspaceRecent(current.workspaceRecents, threadWithPreview.cwd),
@@ -401,6 +414,7 @@ export function createThreadCreationActions(set: RoderStoreSet, get: RoderStoreG
           defaultAgentSwarmMode: agentSwarmMode,
           agentSwarmMode: savedThreadControls?.agentSwarmMode ?? agentSwarmMode,
           agentSwarmModeAvailable,
+          fastMode: savedControls?.fastMode ?? isFastModeTier(activeThread?.serviceTier),
           activeThreadId,
           hydrated: true,
           busy: false,

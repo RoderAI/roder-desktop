@@ -88,6 +88,7 @@ export const useRoderStore = create<RoderStore>()(
       defaultAgentSwarmMode: false,
       agentSwarmMode: false,
       agentSwarmModeAvailable: false,
+      fastMode: false,
       workspaces: [],
       selectedWorkspaceId: "",
       selectedRootId: "",

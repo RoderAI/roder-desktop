@@ -2,6 +2,7 @@ import { roderIpc } from "@/lib/roder-ipc";
 import { isThreadRunning, upsertThread } from "@/lib/roder-thread";
 import { normalizeThreadCwd, normalizeThreadsCwd, upsertWorkspaceRecent } from "@/lib/roder-workspaces";
 import { clearThreadUnreadFinished } from "@/lib/sidebar-thread-indicators";
+import { isFastModeTier } from "@/lib/unified-model-picker";
 import {
   emptyThreadHistoryState,
   mergeInitialThreadHistory,
@@ -323,6 +324,7 @@ export function createThreadNavigationActions(set: RoderStoreSet, get: RoderStor
             reasoning,
             policyMode: prior?.policyMode,
             agentSwarmMode: prior?.agentSwarmMode ?? state.agentSwarmMode,
+            fastMode: prior?.fastMode ?? isFastModeTier(thread.serviceTier),
           }),
           ...(state.activeThreadId === threadId
             ? {

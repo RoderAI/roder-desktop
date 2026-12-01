@@ -1,4 +1,5 @@
 import { roderIpc } from "@/lib/roder-ipc";
+import { FAST_MODE_SERVICE_TIER, isFastModeTier } from "@/lib/unified-model-picker";
 import {
   compactHiddenModelIds,
   effectiveSelectedModel,
@@ -39,6 +40,7 @@ type ModelAndBackendActions = Pick<
   | "setSelectedReasoning"
   | "setSelectedPolicyMode"
   | "setAgentSwarmMode"
+  | "setFastMode"
   | "saveDefaults"
   | "selectDefaultModel"
   | "setModelVisibility"
@@ -55,6 +57,8 @@ type ModelAndBackendActions = Pick<
   | "submitBackendSetupCode"
   | "cancelBackendSetup"
 >;
+
+const fastModeRequests = new Map<string, number>();
 
 export function createModelAndBackendActions(set: RoderStoreSet, get: RoderStoreGet): ModelAndBackendActions {
   return {
@@ -283,6 +287,50 @@ export function createModelAndBackendActions(set: RoderStoreSet, get: RoderStore
           agentSwarmMode: previousEnabled,
           threadControlsByThread: updateActiveThreadControls(current, { agentSwarmMode: previousEnabled }),
           error: (error as Error).message,
+        }));
+      }
+    },
+    setFastMode: async (enabled) => {
+      const { activeThreadId, fastMode: previous } = get();
+      set((state) => ({
+        fastMode: enabled,
+        ...selectedComposerPreferencePatch(state, { fastMode: enabled }),
+        error: null,
+      }));
+      // A draft has no thread yet; its Fast mode is sent with thread/start.
+      if (!activeThreadId) {
+        return;
+      }
+      // The user may have switched threads while the request was in flight; settle the toggled one.
+      const settle = (state: RoderStore, fastMode: boolean): Partial<RoderStore> => {
+        const controls = state.threadControlsByThread[activeThreadId];
+        return {
+          ...(state.activeThreadId === activeThreadId ? { fastMode } : {}),
+          ...(controls
+            ? {
+                threadControlsByThread: setThreadControls(state.threadControlsByThread, activeThreadId, {
+                  ...controls,
+                  fastMode,
+                }),
+              }
+            : {}),
+        };
+      };
+      const request = (fastModeRequests.get(activeThreadId) ?? 0) + 1;
+      fastModeRequests.set(activeThreadId, request);
+      // A newer toggle on this thread supersedes this response; only the latest request settles the state.
+      const latest = () => fastModeRequests.get(activeThreadId) === request;
+      try {
+        const result = await roderIpc.setThreadServiceTier(activeThreadId, enabled ? FAST_MODE_SERVICE_TIER : null);
+        const applied = isFastModeTier(result.serviceTier);
+        if (latest() && applied !== enabled) {
+          set((state) => settle(state, applied));
+        }
+      } catch (error) {
+        if (!latest()) return;
+        set((state) => ({
+          ...settle(state, previous),
+          ...(state.activeThreadId === activeThreadId ? { error: (error as Error).message } : {}),
         }));
       }
     },
