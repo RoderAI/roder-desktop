@@ -1,4 +1,5 @@
 import { roderIpc } from "@/lib/roder-ipc";
+import { isFastModeTier } from "@/lib/unified-model-picker";
 import {
   compactHiddenModelIds,
   configuredModelsFor,
@@ -46,6 +47,7 @@ export function threadComposerControls(state: RoderStore, threadId: string, thre
       thread?.selectionMode ??
       (thread ? manualSelection(provider, model, state.defaultReasoning) : state.defaultSelectionMode),
     agentSwarmMode: saved?.agentSwarmMode ?? state.defaultAgentSwarmMode,
+    fastMode: saved?.fastMode ?? isFastModeTier(thread?.serviceTier),
     selectedReasoning:
       saved?.reasoning ??
       (thread?.selectionMode?.reasoning
@@ -58,6 +60,7 @@ export function threadComposerControls(state: RoderStore, threadId: string, thre
 export function draftComposerControls(state: RoderStore) {
   return {
     agentSwarmMode: state.defaultAgentSwarmMode,
+    fastMode: state.draftComposerPreferences.fastMode ?? false,
     selectedReasoning: state.draftComposerPreferences.reasoning ?? state.defaultReasoning,
     selectedPolicyMode: state.draftComposerPreferences.policyMode ?? state.defaultPolicyMode,
   };
@@ -95,6 +98,7 @@ export function updateActiveThreadControls(
     modelProvider: state.selectedModelProvider,
     reasoning: state.selectedReasoning,
     agentSwarmMode: state.agentSwarmMode,
+    fastMode: state.fastMode,
     selectionMode: state.selectedSelectionMode,
   };
   return setThreadControls(state.threadControlsByThread, state.activeThreadId, {

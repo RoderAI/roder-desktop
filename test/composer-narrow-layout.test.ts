@@ -26,12 +26,13 @@ function baseBottomBarProps(overrides: Partial<ComposerBottomBarProps> = {}): Co
     forking: false,
     agentSwarmMode: false,
     agentSwarmModeAvailable: true,
+    fastMode: false,
     models: [
       {
         id: "claude-opus-4-6",
         name: "Claude Opus 4.6 Extended Thinking",
         modelProvider: "anthropic",
-        supportedReasoningEfforts: ["low", "medium", "high", "xhigh"],
+        reasoningEfforts: ["low", "medium", "high", "xhigh"],
         defaultReasoningEffort: "high",
       },
     ],
@@ -56,6 +57,7 @@ function baseBottomBarProps(overrides: Partial<ComposerBottomBarProps> = {}): Co
     onSelectedModelChange: () => undefined,
     onSelectedAutoModelChange: () => undefined,
     onSelectedReasoningChange: () => undefined,
+    onFastModeChange: () => undefined,
     onSubmit: () => undefined,
     onStop: () => undefined,
     ...overrides,
@@ -99,30 +101,47 @@ test("ComposerBottomBar switches pinned Submit/Stop button to stop state when bu
   expect(pinnedHtml).toContain("shrink-0");
 });
 
-test("ComposerBottomBar folds Backend, Fork, and Reasoning controls below @[420px] and truncates model triggers", () => {
+test("ComposerBottomBar shows one model picker for harness, model, and effort, and folds secondary controls", () => {
   const html = renderToStaticMarkup(React.createElement(ComposerBottomBar, baseBottomBarProps()));
 
-  // Compact options popover trigger is visible below @[600px] to surface folded controls.
+  // Harness, model, and effort share a single trigger; the separate pickers are gone.
+  expect(html.match(/data-unified-model-picker-trigger=""/g)).toHaveLength(1);
+  expect(html).toContain(
+    'aria-label="Choose model and effort: Claude Opus 4.6 Extended Thinking on Roder, High effort"',
+  );
+  expect(html).not.toContain("Agent backend:");
+  expect(html).not.toContain("Choose thinking effort");
+  expect(html).not.toContain('data-composer-inline-backend=""');
+
+  // The trigger truncates the model name and drops the effort label below @[420px].
+  const modelPickerMatch = html.match(/data-composer-model-picker="" class="([^"]+)"/);
+  expect(modelPickerMatch?.[1]).toContain("min-w-0");
+  expect(modelPickerMatch?.[1]).toContain("overflow-hidden");
+  expect(html).toContain('<span class="min-w-0 truncate">Claude Opus 4.6 Extended Thinking</span>');
+  expect(html).toContain('<span class="hidden shrink-0 text-muted-foreground @[420px]:inline">High</span>');
+
+  // Compact options popover trigger is visible below @[600px]; inline fork hides below @[420px].
   expect(html).toContain('aria-label="Workspace and execution options"');
-
-  // Inline backend and fork controls hide below @[420px] via container queries.
-  const backendMatch = html.match(/data-composer-inline-backend="" class="([^"]+)"/);
-  expect(backendMatch?.[1]).toContain("hidden");
-  expect(backendMatch?.[1]).toContain("@[420px]:flex");
-
   const forkMatch = html.match(
     /data-composer-inline-fork=""[^>]*class="([^"]+)"|class="([^"]+)"[^>]*data-composer-inline-fork=""/,
   );
   const forkClasses = forkMatch?.[1] ?? forkMatch?.[2] ?? "";
   expect(forkClasses).toContain("hidden");
   expect(forkClasses).toContain("@[420px]:inline-flex");
+});
 
-  // ModelPicker wrapper truncates triggers and hides the secondary reasoning trigger below @[420px].
-  const modelPickerMatch = html.match(/data-composer-model-picker="" class="([^"]+)"/);
-  expect(modelPickerMatch?.[1]).toContain("min-w-0");
-  expect(modelPickerMatch?.[1]).toContain("truncate");
-  expect(modelPickerMatch?.[1]).toContain("[&amp;&gt;div&gt;button:nth-of-type(2)]:hidden");
-  expect(modelPickerMatch?.[1]).toContain("@[420px]:[&amp;&gt;div&gt;button:nth-of-type(2)]:inline-flex");
+test("ComposerBottomBar marks Fast mode on the model trigger only when the model supports it", () => {
+  const openAi = baseBottomBarProps({
+    fastMode: true,
+    models: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol", modelProvider: "openai", reasoningEfforts: ["low", "high"] }],
+    selectedModel: "gpt-6.2-sol",
+    selectedModelProvider: "openai",
+    selectedSelectionMode: { type: "manual", provider: "openai", model: "gpt-6.2-sol", reasoning: "high" },
+  });
+  expect(renderToStaticMarkup(React.createElement(ComposerBottomBar, openAi))).toContain(", Fast mode on");
+
+  const anthropic = baseBottomBarProps({ fastMode: true });
+  expect(renderToStaticMarkup(React.createElement(ComposerBottomBar, anthropic))).not.toContain("Fast mode on");
 });
 
 test("appendComposerDraftText separates non-empty drafts with a newline and avoids extra leading newlines", () => {

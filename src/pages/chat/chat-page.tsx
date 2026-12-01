@@ -381,6 +381,7 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
             selectedSelectionMode={agent.selectedSelectionMode}
             agentSwarmMode={agent.agentSwarmMode}
             agentSwarmModeAvailable={agent.agentSwarmModeAvailable}
+            fastMode={agent.fastMode}
             selectedReasoning={agent.selectedReasoning}
             attachments={composerAttachments}
             queuedPrompts={agent.queuedPrompts}
@@ -389,6 +390,7 @@ export function ChatPage({ route, threadId }: { route: "new" | "thread"; threadI
             onSelectedModelChange={(model, provider) => void agent.setSelectedModel(model, provider)}
             onSelectedAutoModelChange={(optionId) => void agent.setSelectedAutoModel(optionId)}
             onAgentSwarmModeChange={(enabled) => void agent.setAgentSwarmMode(enabled)}
+            onFastModeChange={(enabled) => void agent.setFastMode(enabled)}
             onSelectedReasoningChange={agent.setSelectedReasoning}
             onScrollToBottom={followBottom}
             onAttachmentsChange={setComposerAttachments}

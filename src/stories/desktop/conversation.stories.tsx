@@ -26,6 +26,7 @@ function ComposerExample({ busy = false }: { busy?: boolean }) {
   const [queued, setQueued] = useState<QueuedPrompt[]>([]);
   const [working, setWorking] = useState(busy);
   const [sent, setSent] = useState("");
+  const [fastMode, setFastMode] = useState(false);
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -41,6 +42,7 @@ function ComposerExample({ busy = false }: { busy?: boolean }) {
         selectedSelectionMode={selection}
         agentSwarmMode={swarm}
         agentSwarmModeAvailable
+        fastMode={fastMode}
         selectedReasoning={reasoning}
         attachments={attachments}
         queuedPrompts={queued}
@@ -51,6 +53,7 @@ function ComposerExample({ busy = false }: { busy?: boolean }) {
         }
         onSelectedAutoModelChange={noop}
         onAgentSwarmModeChange={setSwarm}
+        onFastModeChange={setFastMode}
         onSelectedReasoningChange={setReasoning}
         onScrollToBottom={noop}
         onAttachmentsChange={setAttachments}

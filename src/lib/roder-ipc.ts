@@ -121,6 +121,7 @@ export type ThreadStartOptions = {
   cloudMachineId?: string;
   worktreePath?: string;
   agentBackend?: AgentBackendId;
+  serviceTier?: string;
 };
 
 export type ThreadStartWorkspace = {
@@ -896,6 +897,7 @@ export const roderIpc = {
         ...(options.cloudMachineId === undefined ? {} : { desktopCloudMachineId: options.cloudMachineId }),
         ...(options.worktreePath === undefined ? {} : { desktopWorktreePath: options.worktreePath }),
         ...(options.agentBackend === undefined ? {} : { agentBackend: options.agentBackend }),
+        ...(options.serviceTier === undefined ? {} : { serviceTier: options.serviceTier }),
       })
       .then((result) => threadStartResultFromWire(result as WireThreadStartResult)) as Promise<ThreadStartResult>,
   selectProviderDefaults: (provider: string, model?: string, reasoning?: string) =>
@@ -1258,6 +1260,11 @@ export const roderIpc = {
       reason,
       ...(threadId ? { threadId } : {}),
     }) as Promise<ThreadSetModeResult>,
+  setThreadServiceTier: (threadId: string, serviceTier: string | null) =>
+    window.roderDesktop.request("thread/set_service_tier", { threadId, serviceTier }) as Promise<{
+      threadId: string;
+      serviceTier: string | null;
+    }>,
   setThreadAgentSwarmMode: (enabled: boolean, threadId?: string) =>
     window.roderDesktop.request("thread/set_agent_swarm_mode", {
       enabled,

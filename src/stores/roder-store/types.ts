@@ -42,6 +42,8 @@ export type ThreadControlState = {
   reasoning: ReasoningEffort;
   policyMode?: PolicyMode;
   agentSwarmMode: boolean;
+  /** Fast mode, sent to Roder as the thread's `priority` service tier. */
+  fastMode?: boolean;
   selectionMode: ModelSelectionMode;
 };
 
@@ -62,7 +64,7 @@ export type RoderStore = SwarmStoreSlice & {
   loadingMoreThreads: boolean;
   threadGoalsByThread: Record<string, RoderThreadGoal>;
   threadControlsByThread: Record<string, ThreadControlState>;
-  draftComposerPreferences: Partial<Pick<ThreadControlState, "reasoning" | "policyMode">>;
+  draftComposerPreferences: Partial<Pick<ThreadControlState, "reasoning" | "policyMode" | "fastMode">>;
   queuedPromptsByThread: Record<string, QueuedPrompt[]>;
   steeringThreadIds: Record<string, true>;
   hunkRevisionByThread: Record<string, number>;
@@ -101,6 +103,7 @@ export type RoderStore = SwarmStoreSlice & {
   defaultAgentSwarmMode: boolean;
   agentSwarmMode: boolean;
   agentSwarmModeAvailable: boolean;
+  fastMode: boolean;
   workspaces: Workspace[];
   selectedWorkspaceId: string;
   selectedRootId: string;
@@ -150,6 +153,7 @@ export type RoderStore = SwarmStoreSlice & {
   setSelectedReasoning: (reasoning: ReasoningEffort) => void;
   setSelectedPolicyMode: (mode: PolicyMode | null) => Promise<void>;
   setAgentSwarmMode: (enabled: boolean) => Promise<void>;
+  setFastMode: (enabled: boolean) => Promise<void>;
   saveDefaults: () => Promise<void>;
   setModelVisibility: (modelId: string, visible: boolean) => void;
   setUtilityModel: (model: string) => void;

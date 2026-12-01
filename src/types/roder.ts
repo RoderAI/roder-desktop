@@ -160,6 +160,8 @@ export type RoderThread = {
   modelProvider: string;
   model: string;
   selectionMode?: ModelSelectionMode | null;
+  /** Default provider service tier for the thread; `priority` is Fast mode. */
+  serviceTier?: string | null;
   parentThreadId?: string | null;
   workspaceFork?: unknown;
   usage?: RoderTokenUsage | null;
