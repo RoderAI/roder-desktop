@@ -167,3 +167,71 @@ test("a failed service tier change restores the previous Fast mode and reports t
   expect(state.threadControlsByThread["thread-1"]?.fastMode).toBe(false);
   expect(state.error).toBe("thread/set_service_tier failed");
 });
+
+test("a stale Fast mode response cannot undo a newer toggle", async () => {
+  const calls: Call[] = [];
+  let failFirst: (error: Error) => void = () => undefined;
+  const base = recordingRequest(calls);
+  const request = vi.fn<(method: string, params?: unknown) => Promise<unknown>>(async (method, params) => {
+    if (method === "thread/set_service_tier" && (params as { serviceTier: unknown }).serviceTier === "priority") {
+      calls.push({ method, params });
+      return new Promise((_resolve, reject) => (failFirst = reject));
+    }
+    return base(method, params);
+  });
+  const useRoderStore = await loadRoderStore(request);
+  useRoderStore.setState({ ...draftOn(sol), activeThreadId: "thread-1" });
+
+  const first = useRoderStore.getState().setFastMode(true);
+  await useRoderStore.getState().setFastMode(false);
+  failFirst(new Error("late failure"));
+  await first;
+
+  const state = useRoderStore.getState();
+  expect(state.fastMode).toBe(false);
+  expect(state.threadControlsByThread["thread-1"]?.fastMode).toBe(false);
+  expect(state.error).toBeNull();
+});
+
+test("refreshing a thread's model keeps its Fast mode", async () => {
+  const calls: Call[] = [];
+  const base = recordingRequest(calls);
+  const thread = {
+    id: "thread-1",
+    preview: "Thread",
+    modelProvider: "openai",
+    model: "gpt-6.2-sol",
+    createdAt: 1,
+    updatedAt: 1,
+    status: { type: "idle", activeTurnId: null, activeFlags: [] },
+    cwd: "/workspace",
+    turns: [],
+  };
+  const useRoderStore = await loadRoderStore(async (method, params) =>
+    method === "thread/read" ? { thread } : base(method, params),
+  );
+  useRoderStore.setState({ ...draftOn(sol), activeThreadId: "thread-1" });
+  await useRoderStore.getState().setFastMode(true);
+
+  await useRoderStore.getState().refreshThreadModel("thread-1");
+
+  expect(useRoderStore.getState().threadControlsByThread["thread-1"]?.fastMode).toBe(true);
+});
+
+test("a new thread started without a prompt does not inherit the active thread's Fast mode", async () => {
+  const calls: Call[] = [];
+  const useRoderStore = await loadRoderStore(recordingRequest(calls));
+  useRoderStore.setState({
+    ...draftOn(sol),
+    defaultModel: sol.id,
+    defaultModelProvider: sol.modelProvider,
+    defaultSelectionMode: { type: "manual", provider: "openai", model: sol.id, reasoning: "medium" } as never,
+    activeThreadId: "thread-1",
+    fastMode: true,
+  });
+
+  await useRoderStore.getState().newThread();
+
+  expect(startParams(calls)).not.toHaveProperty("serviceTier");
+  expect(useRoderStore.getState().fastMode).toBe(false);
+});

@@ -58,6 +58,8 @@ type ModelAndBackendActions = Pick<
   | "cancelBackendSetup"
 >;
 
+const fastModeRequests = new Map<string, number>();
+
 export function createModelAndBackendActions(set: RoderStoreSet, get: RoderStoreGet): ModelAndBackendActions {
   return {
     setDefaultModel: (defaultModel, defaultModelProvider) =>
@@ -314,13 +316,18 @@ export function createModelAndBackendActions(set: RoderStoreSet, get: RoderStore
             : {}),
         };
       };
+      const request = (fastModeRequests.get(activeThreadId) ?? 0) + 1;
+      fastModeRequests.set(activeThreadId, request);
+      // A newer toggle on this thread supersedes this response; only the latest request settles the state.
+      const latest = () => fastModeRequests.get(activeThreadId) === request;
       try {
         const result = await roderIpc.setThreadServiceTier(activeThreadId, enabled ? FAST_MODE_SERVICE_TIER : null);
         const applied = isFastModeTier(result.serviceTier);
-        if (applied !== enabled) {
+        if (latest() && applied !== enabled) {
           set((state) => settle(state, applied));
         }
       } catch (error) {
+        if (!latest()) return;
         set((state) => ({
           ...settle(state, previous),
           ...(state.activeThreadId === activeThreadId ? { error: (error as Error).message } : {}),

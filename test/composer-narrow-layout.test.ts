@@ -138,10 +138,13 @@ test("ComposerBottomBar marks Fast mode on the model trigger only when the model
     selectedModelProvider: "openai",
     selectedSelectionMode: { type: "manual", provider: "openai", model: "gpt-6.2-sol", reasoning: "high" },
   });
-  expect(renderToStaticMarkup(React.createElement(ComposerBottomBar, openAi))).toContain(", Fast mode on");
+  const triggerLabel = (props: ComposerBottomBarProps) =>
+    renderToStaticMarkup(React.createElement(ComposerBottomBar, props))
+      .match(/<button[^>]*data-unified-model-picker-trigger=""[^>]*>/)?.[0]
+      .match(/aria-label="([^"]*)"/)?.[1];
 
-  const anthropic = baseBottomBarProps({ fastMode: true });
-  expect(renderToStaticMarkup(React.createElement(ComposerBottomBar, anthropic))).not.toContain("Fast mode on");
+  expect(triggerLabel(openAi)).toMatch(/^Choose model and effort: GPT-6\.2 Sol on Roder, .*, Fast mode on$/);
+  expect(triggerLabel(baseBottomBarProps({ fastMode: true }))).not.toContain("Fast mode");
 });
 
 test("appendComposerDraftText separates non-empty drafts with a newline and avoids extra leading newlines", () => {
