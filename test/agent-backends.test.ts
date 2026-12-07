@@ -1109,4 +1109,78 @@ describe("AgentBackendsManager", () => {
     });
     expect(onCrossBackendChange).toHaveBeenCalledWith("codex", "gpt-6.2-sol", "codex");
   });
+
+  it("parks idle external sidecars after background catalog probe and reconnects lazily on demand", async () => {
+    const spawned: Record<ExternalAgentBackendId, FakeBackendClient[]> = {
+      codex: [],
+      antigravity: [],
+      "claude-code": [],
+      pi: [],
+    };
+    const makeClient = (backend: ExternalAgentBackendId): FakeBackendClient => {
+      const client = new FakeBackendClient();
+      client.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+        if (method === "model/list") {
+          return {
+            models: [{ id: `${backend}-model`, name: `${backend} model`, modelProvider: backend, isDefault: true }],
+          };
+        }
+        if (method === "thread/list") {
+          return { data: [] };
+        }
+        if (method === "thread/start") {
+          return {
+            thread: {
+              id: `${backend}-lazy-thread`,
+              model: `${backend}-model`,
+              modelProvider: backend,
+              cwd: params?.cwd ?? "/repo",
+            },
+          };
+        }
+        throw new Error(`Unexpected ${backend} method ${method}`);
+      });
+      spawned[backend].push(client);
+      return client;
+    };
+
+    const manager = new AgentBackendsManager({
+      createClient: makeClient,
+      findRuntime: (backend) => `/usr/local/bin/${backend}`,
+      checkClaudeAuth: async () => true,
+    });
+
+    manager.probeInBackground();
+    await vi.waitFor(() => {
+      expect(manager.getBackendStatus("codex").connected).toBe(true);
+      expect(manager.getBackendStatus("pi").connected).toBe(true);
+      expect(manager.getBackendStatus("claude-code").connected).toBe(true);
+      expect(manager.getBackendStatus("antigravity").connected).toBe(true);
+    });
+
+    // Background probe cached every catalog and stopped every idle sidecar process.
+    for (const backend of ["codex", "antigravity", "claude-code", "pi"] as const) {
+      expect(spawned[backend]).toHaveLength(1);
+      expect(spawned[backend][0]?.stop).toHaveBeenCalledOnce();
+      expect(manager.getBackendStatus(backend).models).toHaveLength(1);
+    }
+
+    // Actual RPC on a parked backend transparently starts a fresh live client.
+    const started = (await manager.handleRequest("codex", "thread/start", {
+      model: "codex-model",
+      cwd: "/repo",
+    })) as { thread: { id: string } };
+    expect(started.thread.id).toBe("codex-lazy-thread");
+    expect(spawned.codex).toHaveLength(2);
+    expect(spawned.codex[1]?.stop).not.toHaveBeenCalled();
+
+    // Selecting a parked backend also brings up a live client, and switching back to roder parks it again.
+    await manager.selectBackend("antigravity");
+    expect(spawned.antigravity).toHaveLength(2);
+    expect(spawned.antigravity[1]?.stop).not.toHaveBeenCalled();
+
+    await manager.selectBackend("roder");
+    expect(spawned.antigravity[1]?.stop).toHaveBeenCalledOnce();
+    expect(manager.getBackendStatus("antigravity").connected).toBe(true);
+  });
 });

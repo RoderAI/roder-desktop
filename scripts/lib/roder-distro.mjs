@@ -151,9 +151,17 @@ function ensurePinMatches(config) {
 // Write a new pinned version into BOTH the config and the distro crate manifest.
 export function setDistroVersion(version) {
   const config = readDistroConfig();
-  writeFileSync(configPath, setTomlValue(readFileSync(configPath, "utf8"), "roder", "version", version));
+  let configText = setTomlValue(readFileSync(configPath, "utf8"), "roder", "version", version);
+  const nextSource = { ...config.source };
+  if (config.source?.tag) {
+    const nextTag = `${config.crate}/v${version}`;
+    configText = setTomlValue(configText, "source", "tag", nextTag);
+    nextSource.tag = nextTag;
+  }
+  writeFileSync(configPath, configText);
   const { manifestPath, text } = readPinnedVersion(config.distroDir);
-  const expected = expectedDependency({ ...config, version });
+  const nextConfig = { ...config, version, source: nextSource };
+  const expected = expectedDependency(nextConfig);
   const dependency = DISTRO_REGISTRY_DEP_RE.test(text) ? DISTRO_REGISTRY_DEP_RE : DISTRO_GIT_DEP_RE;
   if (!dependency.test(text)) {
     throw new Error(`Could not find the \`roder\` dependency in ${manifestPath}`);
@@ -161,7 +169,7 @@ export function setDistroVersion(version) {
   const replacement = `$1${expected.kind === "registry" ? `"${expected.value}"` : expected.value}$3`;
   let manifest = text.replace(dependency, replacement);
   if (expected.kind === "git") {
-    const api = expectedDependency({ ...config, version, crate: "roder-api" });
+    const api = expectedDependency({ ...nextConfig, crate: "roder-api" });
     manifest = manifest.replace(DISTRO_GIT_API_DEP_RE, `$1${api.value}$3`);
   }
   writeFileSync(manifestPath, manifest);
