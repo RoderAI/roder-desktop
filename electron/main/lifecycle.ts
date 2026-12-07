@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, nativeTheme } from "electron";
 import type { McpAuthController } from "./ipc/mcp";
 import type { MainServices } from "./services";
 import { createApplicationMenuTemplate, type AppCommand } from "./shortcuts";
-import { currentAppearance, type AppEnvironment } from "./window";
+import { currentAppearance, shouldForceLinuxAccessibility, type AppEnvironment } from "./window";
 
 export type ServiceEventsDeps = {
   services: MainServices;
@@ -91,7 +91,7 @@ export function installAppLifecycle(deps: AppLifecycleDeps): void {
   });
 
   void app.whenReady().then(async () => {
-    if (process.platform === "linux") {
+    if (shouldForceLinuxAccessibility()) {
       app.setAccessibilitySupportEnabled(true);
     }
     Menu.setApplicationMenu(Menu.buildFromTemplate(createApplicationMenuTemplate(sendAppCommand)));
@@ -102,16 +102,21 @@ export function installAppLifecycle(deps: AppLifecycleDeps): void {
       void services.autoUpdate.checkForUpdates({ interactive: false });
     }, 4_000);
     try {
-      await services.cloud.getCloudCredentialsService().hydrate();
-      await services.getAgentBackends().hydrate();
+      await Promise.all([
+        services.cloud.getCloudCredentialsService().hydrate(),
+        services.getAgentBackends().hydrate(),
+      ]);
       if (process.platform !== "win32") {
-        await services.cloud
+        void services.cloud
           .getTailscaleRunnerGateway()
           .start()
           .catch(() => undefined);
       }
       await services.roder.start();
-      services.getAgentBackends().probeInBackground();
+      const probeTimer = setTimeout(() => {
+        services.getAgentBackends().probeInBackground();
+      }, 2_500);
+      probeTimer.unref?.();
       await services.startRoderAgents().catch(services.reportRoderAgentStartupError);
     } catch (error) {
       sendToRenderer("roder:status", {

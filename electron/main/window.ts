@@ -74,9 +74,13 @@ export function configureAppStartup(env: AppEnvironment): void {
   ) {
     app.commandLine.appendSwitch("password-store", "gnome-libsecret");
   }
-  if (process.platform === "linux") {
+  if (shouldForceLinuxAccessibility()) {
     app.commandLine.appendSwitch("force-renderer-accessibility");
   }
+}
+
+export function shouldForceLinuxAccessibility(env: NodeJS.ProcessEnv = process.env): boolean {
+  return process.platform === "linux" && (env.RODER_FORCE_ACCESSIBILITY === "1" || env.ACCESSIBILITY_ENABLED === "1");
 }
 
 export function currentAppearance(): "dark" | "light" {

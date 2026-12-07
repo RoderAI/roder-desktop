@@ -3,6 +3,11 @@ import { dirname } from "node:path";
 import type { RoderModel, RoderThread } from "../../src/types/roder";
 import { formatModelRef, inferUpstreamProvider, parseModelRef } from "../../src/lib/model-ref";
 import { isClaudeCliSignedIn } from "../onboarding/claude-cli";
+import {
+  buildPersistedBackendCatalogs,
+  parseCachedBackendCatalogs,
+  type PersistedBackendCatalogs,
+} from "./agent-backend-cache";
 import { BACKEND_META, findExternalBackendRuntime } from "./agent-backend-runtimes";
 import {
   normalizeExternalBackendModels,
@@ -72,6 +77,7 @@ type SavedExternalThread = {
 type PersistedBackendsState = {
   activeBackend?: AgentBackendId;
   threads?: SavedExternalThread[];
+  catalogs?: PersistedBackendCatalogs;
 };
 
 type WireProviderModel = {
@@ -215,6 +221,19 @@ export class AgentBackendsManager {
         if (Array.isArray(parsed.threads)) {
           for (const entry of parsed.threads) {
             this.#ingestSavedThread(entry);
+          }
+        }
+        const cachedCatalogs = parseCachedBackendCatalogs(parsed.catalogs, EXTERNAL_BACKENDS);
+        for (const backend of EXTERNAL_BACKENDS) {
+          const entry = cachedCatalogs[backend];
+          const slot = this.#slots[backend];
+          if (!entry || slot.state !== "disconnected" || slot.models.length > 0) {
+            continue;
+          }
+          if (this.#findRuntime(backend) === entry.runtimePath) {
+            slot.models = entry.models;
+            slot.state = "connected";
+            slot.lastError = null;
           }
         }
       }
@@ -408,6 +427,9 @@ export class AgentBackendsManager {
       slot.models = [];
       slot.state = "missing-runtime";
       slot.lastError = null;
+      if (wasConnected) {
+        void this.#persist();
+      }
       if ((wasConnected || previousState !== slot.state) && options.notifyOnChange) {
         this.#emitChanged();
       }
@@ -425,6 +447,9 @@ export class AgentBackendsManager {
       slot.models = [];
       slot.state = "disconnected";
       slot.lastError = "Run claude auth login in a terminal, then check the connection.";
+      if (wasConnected) {
+        void this.#persist();
+      }
       if ((wasConnected || previousState !== slot.state) && options.notifyOnChange) this.#emitChanged();
       return this.getBackendStatus(backend);
     }
@@ -439,6 +464,7 @@ export class AgentBackendsManager {
           slot.models = models;
           slot.state = "connected";
           slot.lastError = null;
+          void this.#persist();
           if (
             options.notifyOnChange &&
             (!wasConnected || previousSignature !== models.map((model) => model.id).join(","))
@@ -480,6 +506,7 @@ export class AgentBackendsManager {
       slot.models = models;
       slot.state = "connected";
       slot.lastError = null;
+      void this.#persist();
       if (
         options.notifyOnChange &&
         (!wasConnected || previousSignature !== models.map((model) => model.id).join(","))
@@ -492,6 +519,9 @@ export class AgentBackendsManager {
       slot.models = [];
       slot.state = options.silentFailure ? "disconnected" : "error";
       slot.lastError = options.silentFailure ? null : message;
+      if (wasConnected) {
+        void this.#persist();
+      }
       if ((wasConnected || previousState !== slot.state) && options.notifyOnChange) {
         this.#emitChanged();
       }
@@ -514,8 +544,8 @@ export class AgentBackendsManager {
     slot.lastError = null;
     if (this.#activeBackend === backend) {
       this.#activeBackend = "roder";
-      await this.#persist();
     }
+    await this.#persist();
     this.#emitChanged();
     return this.getSnapshot();
   }
@@ -1175,11 +1205,17 @@ export class AgentBackendsManager {
     }
     try {
       await mkdir(dirname(this.#storagePath), { recursive: true });
+      const catalogs = buildPersistedBackendCatalogs(EXTERNAL_BACKENDS, (backend) => ({
+        state: this.#slots[backend].state,
+        runtimePath: this.#findRuntime(backend),
+        models: this.#slots[backend].models,
+      }));
       const payload: PersistedBackendsState = {
         activeBackend: this.#activeBackend,
         threads: [...this.#threads.values()]
           .filter((thread) => !this.#ephemeralThreads.has(thread.id))
           .sort((left, right) => right.updatedAt - left.updatedAt),
+        ...(catalogs ? { catalogs } : {}),
       };
       await writeFile(this.#storagePath, JSON.stringify(payload, null, 2), "utf8");
     } catch {
