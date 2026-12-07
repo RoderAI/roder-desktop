@@ -81,8 +81,9 @@ export function useShowWorkingIndicator(routeActiveThreadId: string): boolean {
 }
 
 // The engine fills in some provider catalogs (OpenRouter, opencode, ...) in the background after it
-// starts, so the first providers/list can be partial. Re-read it so the model pickers catch up.
-const providerCatalogRefreshMs = 60_000;
+// starts, so the first providers/list can be partial. Run one short catch-up refresh after ready;
+// subsequent changes arrive via desktop/providers/changed notifications.
+const providerCatalogCatchUpMs = 4_000;
 
 function useProviderCatalogRefresh(): void {
   const refreshProviders = useRoderStore((state) => state.refreshProviders);
@@ -96,8 +97,8 @@ function useProviderCatalogRefresh(): void {
       void refreshProviders().catch(() => undefined);
     };
     refresh();
-    const timer = window.setInterval(refresh, providerCatalogRefreshMs);
-    return () => window.clearInterval(timer);
+    const timer = window.setTimeout(refresh, providerCatalogCatchUpMs);
+    return () => window.clearTimeout(timer);
   }, [engineReady, refreshProviders]);
 }
 

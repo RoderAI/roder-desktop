@@ -1183,4 +1183,61 @@ describe("AgentBackendsManager", () => {
     expect(spawned.antigravity[1]?.stop).toHaveBeenCalledOnce();
     expect(manager.getBackendStatus("antigravity").connected).toBe(true);
   });
+
+  it("restores cached external backend catalogs on hydrate and invalidates when runtimePath changes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roder-backends-cache-"));
+    const storagePath = join(dir, "agent-backends.json");
+    try {
+      let firstSpawns = 0;
+      const first = new AgentBackendsManager({
+        storagePath,
+        findRuntime: (backend) => (backend === "codex" ? "/usr/local/bin/codex" : null),
+        createClient: () => {
+          firstSpawns += 1;
+          const client = new FakeBackendClient();
+          client.request.mockImplementation(async (method: string) => {
+            if (method === "model/list") {
+              return { models: [{ id: "codex-1", name: "Codex 1", modelProvider: "codex", isDefault: true }] };
+            }
+            throw new Error(`Unexpected method ${method}`);
+          });
+          return client;
+        },
+      });
+
+      await first.connectBackend("codex", { parkIfIdle: true });
+      expect(firstSpawns).toBe(1);
+      await vi.waitFor(() => {
+        const saved = readFileSync(storagePath, "utf8");
+        expect(saved).toContain("codex-1");
+      });
+
+      // Second launch with same runtimePath restores cached catalog without spawning a sidecar.
+      let secondSpawns = 0;
+      const second = new AgentBackendsManager({
+        storagePath,
+        findRuntime: (backend) => (backend === "codex" ? "/usr/local/bin/codex" : null),
+        createClient: () => {
+          secondSpawns += 1;
+          return new FakeBackendClient();
+        },
+      });
+      await second.hydrate();
+      expect(second.getBackendStatus("codex").connected).toBe(true);
+      expect(second.getBackendStatus("codex").models[0]?.id).toBe("codex-1");
+      second.probeInBackground();
+      expect(secondSpawns).toBe(0);
+
+      // Third launch with a different runtimePath invalidates the cached catalog.
+      const third = new AgentBackendsManager({
+        storagePath,
+        findRuntime: (backend) => (backend === "codex" ? "/opt/new/codex" : null),
+        createClient: () => new FakeBackendClient(),
+      });
+      await third.hydrate();
+      expect(third.getBackendStatus("codex").connected).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

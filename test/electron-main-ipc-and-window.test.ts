@@ -183,6 +183,13 @@ describe("window helpers", () => {
     expect(win.minSize).toEqual([4000, 680]);
   });
 
+  test("gates forced Linux renderer accessibility behind explicit opt-in env", async () => {
+    const { shouldForceLinuxAccessibility } = await import("../electron/main/window");
+    expect(shouldForceLinuxAccessibility({})).toBe(false);
+    expect(shouldForceLinuxAccessibility({ RODER_FORCE_ACCESSIBILITY: "1" })).toBe(process.platform === "linux");
+    expect(shouldForceLinuxAccessibility({ ACCESSIBILITY_ENABLED: "1" })).toBe(process.platform === "linux");
+  });
+
   test("validates protocols in openExternalTarget", async () => {
     const { openExternalTarget } = await import("../electron/main/window");
     await openExternalTarget("https://roder.sh/docs");
