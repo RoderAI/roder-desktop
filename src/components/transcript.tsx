@@ -66,6 +66,8 @@ import { PhaseMessage } from "./phase-message";
 import { SubagentLifecycleChip } from "./subagent-lifecycle-chip";
 import { SubagentMessageCard } from "./subagent-message-card";
 import { subagentMessagesForMessage } from "@/lib/subagent-messages";
+import { goalRuntimeMessageForMessage } from "@/lib/goal-runtime-messages";
+import { GoalRuntimeNotice } from "@/components/goal-runtime-notice";
 import { ToolActivityGroup } from "./tool-activity-group";
 import { ToolTimelineItem } from "./tool-timeline-item";
 import { ShimmerText } from "./tool-timeline-shared";
@@ -1186,6 +1188,7 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
   const entry = row.entry;
   const message = entry.kind === "message" ? entry.message : undefined;
   const subagentMessages = subagentMessagesForMessage(message);
+  const goalNotice = subagentMessages ? null : goalRuntimeMessageForMessage(message);
   const isPhaseMessage = message?.role === "assistant" && Boolean(message.phase && message.phase !== "final_answer");
   const getDisclosureControl = (key: string, defaultOpen = false) => ({
     onOpenChange: (open: boolean) => onDisclosureOpenChange(key, open),
@@ -1210,7 +1213,7 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
     <article
       className={cn(
         "text-foreground",
-        message?.role === "user" && !subagentMessages && "rounded-[14px] bg-card px-4 py-3 text-base",
+        message?.role === "user" && !subagentMessages && !goalNotice && "rounded-[14px] bg-card px-4 py-3 text-base",
       )}
     >
       {entry.kind === "activityGroup" ? (
@@ -1245,6 +1248,8 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
             />
           ))}
         </div>
+      ) : goalNotice && rowDisclosureKey ? (
+        <GoalRuntimeNotice notice={goalNotice} text={message?.text ?? ""} {...getDisclosureControl(rowDisclosureKey)} />
       ) : message?.role === "tool" ? (
         <ToolTimelineItem message={message} {...disclosureControl} />
       ) : isPhaseMessage ? (
@@ -1301,6 +1306,7 @@ export function estimateTranscriptRowSize(row: TranscriptRow | undefined): numbe
   if (row.entry.kind === "message") {
     const deliveries = subagentMessagesForMessage(row.entry.message);
     if (deliveries) return deliveries.length * 164;
+    if (goalRuntimeMessageForMessage(row.entry.message)) return 40;
   }
   if (row.entry.kind === "message" && row.entry.message.role === "user") {
     return 72;

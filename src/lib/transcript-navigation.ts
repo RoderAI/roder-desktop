@@ -1,5 +1,6 @@
 import type { TranscriptRow } from "@/lib/transcript-rows";
 import { subagentMessagesForMessage } from "@/lib/subagent-messages";
+import { goalRuntimeMessageForMessage } from "@/lib/goal-runtime-messages";
 
 export type TranscriptNavigationItem = {
   id: string;
@@ -13,7 +14,7 @@ export function buildTranscriptNavigation(rows: readonly TranscriptRow[]): Trans
   rows.forEach((row, rowIndex) => {
     if (row.kind !== "entry" || row.entry.kind !== "message") return;
     const message = row.entry.message;
-    if (message.role !== "user" || subagentMessagesForMessage(message)) return;
+    if (message.role !== "user" || subagentMessagesForMessage(message) || goalRuntimeMessageForMessage(message)) return;
     const preview = message.text.trim().replace(/\s+/gu, " ") || (message.images?.length ? "Image attachment" : "");
     if (!preview) return;
     items.push({ id: message.id, role: message.role, preview: preview.slice(0, 320), rowIndex });
