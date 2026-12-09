@@ -11,6 +11,7 @@ import {
   PluginSearchRow,
 } from "@/components/plugins/plugin-marketplace-views";
 import { Button } from "@/components/ui/button";
+import { useMountEffect } from "@/hooks/use-mount-effect";
 import {
   buildMarketplacePluginLookups,
   categoryOptionsForPlugins,
@@ -54,6 +55,7 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
   const previewsByVariant = usePluginsStore((state) => state.previewsByVariant);
   const loading = usePluginsStore((state) => state.loading);
   const error = usePluginsStore((state) => state.error);
+  const loadInstalled = usePluginsStore((state) => state.loadInstalled);
   const initializeMarketplaces = usePluginsStore((state) => state.initializeMarketplaces);
   const search = usePluginsStore((state) => state.search);
   const ensureDefaultMarketplaces = usePluginsStore((state) => state.ensureDefaultMarketplaces);
@@ -69,7 +71,6 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
   const [uninstallingVariants, setUninstallingVariants] = React.useState<Set<string>>(() => new Set());
   const provider = routeSearch.provider;
   const query = routeSearch.q;
-  const initialQueryRef = React.useRef(query);
 
   const visibleInstalled = visibleInstalledPlugins(installedPlugins);
   const lookups = buildMarketplacePluginLookups(plugins, installedPlugins);
@@ -85,13 +86,9 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
     return ensureProviderMarketplaces(nextProvider, ensureDefaultMarketplaces);
   }
 
-  React.useEffect(() => {
-    void initializeMarketplaces("all", initialQueryRef.current);
-  }, [initializeMarketplaces]);
-
-  React.useEffect(() => {
-    void ensureProviderMarketplaces(provider, ensureDefaultMarketplaces);
-  }, [ensureDefaultMarketplaces, provider]);
+  useMountEffect(() => {
+    void refreshPlugins();
+  });
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -104,14 +101,19 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
 
   function changeProvider(nextProvider: MarketplaceProviderSelection): void {
     void setRouteSearch({ provider: nextProvider }, { history: "replace" });
+    void ensureProvider(nextProvider);
   }
 
   function openTab(nextTab: PluginSection): void {
     void navigate({ to: pluginsRouteForSection(nextTab), search: true });
   }
 
-  async function refreshProvider(): Promise<void> {
-    await initializeMarketplaces(defaultSelectionForProvider(provider) ?? "none", query);
+  function refreshPlugins(): Promise<void> {
+    return activeTab === "explore" ? refreshMarketplaceCatalog() : loadInstalled();
+  }
+
+  function refreshMarketplaceCatalog(): Promise<void> {
+    return initializeMarketplaces(defaultSelectionForProvider(provider) ?? "none", query);
   }
 
   async function installPluginWithPending(marketplaceId: string, pluginId: string): Promise<void> {
@@ -162,12 +164,16 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
               Explore
             </PluginsTabButton>
           </div>
-          <MarketplaceSettingsDialog loading={loading} onAdd={addLocalMarketplace} onRefresh={refreshProvider} />
+          <MarketplaceSettingsDialog
+            loading={loading}
+            onAdd={addLocalMarketplace}
+            onRefresh={refreshMarketplaceCatalog}
+          />
         </div>
       </header>
 
       {error && (
-        <MarketplaceErrorBanner error={error} loading={loading} onRetry={refreshProvider} onDismiss={clearError} />
+        <MarketplaceErrorBanner error={error} loading={loading} onRetry={refreshPlugins} onDismiss={clearError} />
       )}
 
       {activeTab === "installed" ? (
@@ -212,6 +218,7 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
                 <select
                   className="h-9 min-w-40 rounded-md border border-border bg-background px-2 text-base text-foreground outline-none focus:ring-2 focus:ring-ring"
                   value={provider}
+                  disabled={loading}
                   onChange={(event) => changeProvider(event.currentTarget.value as MarketplaceProviderSelection)}
                   aria-label="Plugin provider"
                 >

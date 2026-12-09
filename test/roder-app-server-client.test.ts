@@ -158,6 +158,76 @@ function lastRequestId(method: string): number {
   return request.id;
 }
 
+test("reads a split catalog reply alongside another reply in the same stdout chunk", async () => {
+  const { RoderAppServerClient } = await import("../electron/roder/app-server-client");
+  const client = new RoderAppServerClient();
+  await client.start();
+  mockState.silentMethods.add("marketplaces/search");
+  mockState.silentMethods.add("plugins/list_installed");
+
+  const catalog = client.request("marketplaces/search");
+  const installed = client.request("plugins/list_installed");
+  const catalogId = lastRequestId("marketplaces/search");
+  const installedId = lastRequestId("plugins/list_installed");
+  const plugins = [{ displayName: "GitHub" }];
+  const stdout = mockState.children[0].stdout;
+  stdout.emit("data", `{"id":${catalogId},"result":`);
+  stdout.emit("data", `${JSON.stringify({ plugins })}}\r\n{"id":${installedId},"result":{"plugins":[]}}\n`);
+
+  await expect(catalog).resolves.toEqual({ plugins });
+  await expect(installed).resolves.toEqual({ plugins: [] });
+  await client.stop();
+});
+
+test("bounds an oversized unterminated stdout frame and recovers on the next engine", async () => {
+  const { RoderAppServerClient } = await import("../electron/roder/app-server-client");
+  const client = new RoderAppServerClient();
+  await client.start();
+  mockState.silentMethods.add("marketplaces/search");
+
+  const catalog = client.request("marketplaces/search");
+  const outcome = catalog.catch((error: Error) => error);
+  const child = mockState.children[0];
+  const chunk = "x".repeat(16 * 1024 * 1024);
+  for (let i = 0; i < 4; i++) {
+    child.stdout.emit("data", chunk);
+  }
+  expect(client.status().state).toBe("ready");
+  child.stdout.emit("data", "x");
+
+  expect(child.kill).toHaveBeenCalled();
+  expect(client.status()).toMatchObject({ state: "error", message: expect.stringContaining("64 MiB") });
+  await expect(outcome).resolves.toEqual(expect.objectContaining({ message: expect.stringContaining("64 MiB") }));
+
+  mockState.silentMethods.delete("marketplaces/search");
+  await expect(client.request("marketplaces/search", { query: "github" })).resolves.toEqual({ ok: true });
+  expect(mockState.children).toHaveLength(2);
+  await client.stop();
+});
+
+test.each(["marketplaces/list", "marketplaces/search", "marketplaces/install_default", "plugins/list_installed"])(
+  "times out %s instead of leaving Plugins waiting for a reply indefinitely",
+  async (method) => {
+    vi.useFakeTimers();
+    const { RoderAppServerClient } = await import("../electron/roder/app-server-client");
+    const client = new RoderAppServerClient();
+    await client.start();
+    mockState.silentMethods.add(method);
+
+    const request = client.request(method);
+    const outcome = request.catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    // A subsequent late reply must not override the timeout.
+    respond(mockState.children[0], lastRequestId(method), { late: true });
+
+    await expect(outcome).resolves.toEqual(
+      expect.objectContaining({ message: expect.stringContaining(`${method} timed out`) }),
+    );
+    expect(client.status().state).toBe("ready");
+    await client.stop();
+  },
+);
+
 test("forwards inference routing decision notifications from the app-server", async () => {
   const { RoderAppServerClient } = await import("../electron/roder/app-server-client");
 

@@ -47,6 +47,7 @@ const schemaProbeTimeoutMs = 5_000;
 const autoRestartDelaysMs = [300, 1_000, 2_500] as const;
 const healthyUptimeResetMs = 30_000;
 const stopForceKillTimeoutMs = 3_000;
+const maxStdoutFrameBytes = 64 * 1024 * 1024;
 const supportedMethodsCache = new Map<string, Promise<string[]>>();
 
 // Deadlines for short-latency engine methods. Methods not listed here have no
@@ -62,6 +63,10 @@ const requestTimeoutsMs = new Map<string, number>([
   ["thread/read", 60_000],
   ["skills/list", 60_000],
   ["settings/get", 60_000],
+  ["marketplaces/list", 60_000],
+  ["marketplaces/search", 60_000],
+  ["marketplaces/install_default", 60_000],
+  ["plugins/list_installed", 60_000],
 ]);
 
 // External backends (such as Antigravity ACP) may extract or initialize external
@@ -99,7 +104,8 @@ export function resolveEmbeddedRoderBinary(): string {
 
 export class RoderAppServerClient extends EventEmitter {
   #child: ChildProcessWithoutNullStreams | null = null;
-  #buffer = "";
+  #stdoutParts: string[] = [];
+  #stdoutBytes = 0;
   #nextId = 1;
   #pending = new Map<number | string, PendingRequest>();
   #startPromise: Promise<RoderStatus> | null = null;
@@ -177,7 +183,6 @@ export class RoderAppServerClient extends EventEmitter {
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.#child = child;
-    this.#buffer = "";
 
     child.stdin.on("error", (error) => this.#handleStdinError(child, error));
     child.stdout.setEncoding("utf8");
@@ -209,31 +214,14 @@ export class RoderAppServerClient extends EventEmitter {
       const readySince = this.#readySince;
       this.#child = null;
       this.#readySince = null;
+      this.#clearStdoutFrame();
       this.#rejectAll(new Error(message));
       this.#setStatus({ state: "stopped", binary: target.label, appServerMethods, cwd: target.cwd, message });
       if (!this.#stopping && this.#hasEverBeenReady) {
         this.#scheduleAutoRestart(readySince);
       }
     });
-    child.on("error", (error) => {
-      if (this.#child !== child) {
-        return;
-      }
-      const readySince = this.#readySince;
-      this.#child = null;
-      this.#readySince = null;
-      this.#rejectAll(error);
-      this.#setStatus({
-        state: "error",
-        binary: target.label,
-        appServerMethods,
-        cwd: target.cwd,
-        message: error.message,
-      });
-      if (!this.#stopping && this.#hasEverBeenReady) {
-        this.#scheduleAutoRestart(readySince);
-      }
-    });
+    child.on("error", (error) => this.#failChild(child, error));
 
     try {
       await this.#sendRequest(child, "initialize", {
@@ -255,6 +243,7 @@ export class RoderAppServerClient extends EventEmitter {
       if (this.#child === child) {
         this.#child = null;
         this.#readySince = null;
+        this.#clearStdoutFrame();
         const reason = error instanceof Error ? error : new Error(String(error));
         this.#rejectAll(reason);
         this.#setStatus({
@@ -292,6 +281,7 @@ export class RoderAppServerClient extends EventEmitter {
     }
     const child = this.#child;
     this.#child = null;
+    this.#clearStdoutFrame();
     this.#terminateChild(child);
     this.#rejectAll(new Error("roder app-server stopped"));
     this.#setStatus({
@@ -325,7 +315,8 @@ export class RoderAppServerClient extends EventEmitter {
   #sendRequest(child: ChildProcessWithoutNullStreams, method: string, params: unknown): Promise<unknown> {
     const id = this.#nextId++;
     const message = JSON.stringify({ id, method, params });
-    const timeoutMs = (this.backend ? externalBackendRequestTimeoutsMs : requestTimeoutsMs).get(method);
+    const timeoutMs =
+      (this.backend ? externalBackendRequestTimeoutsMs.get(method) : undefined) ?? requestTimeoutsMs.get(method);
     return new Promise((resolve, reject) => {
       // The timer is cleared by whichever path settles the request, so a late reply
       // after a timeout finds no pending entry and is ignored.
@@ -358,27 +349,53 @@ export class RoderAppServerClient extends EventEmitter {
   }
 
   #handleStdout(child: ChildProcessWithoutNullStreams, chunk: string): void {
-    const buffer = this.#buffer + chunk;
-    this.#buffer = "";
     let start = 0;
-    const lines: string[] = [];
-    for (;;) {
-      const newline = buffer.indexOf("\n", start);
-      if (newline === -1) {
-        this.#buffer = start === 0 ? buffer : buffer.slice(start);
-        break;
-      }
-      const line = buffer.slice(start, newline).trim();
-      start = newline + 1;
-      if (line) {
-        lines.push(line);
-      }
-    }
-    for (const line of lines) {
-      if (this.#child !== child) {
+    while (this.#child === child && start < chunk.length) {
+      // Scan only new bytes and concatenate once per complete JSON-RPC frame.
+      const newline = chunk.indexOf("\n", start);
+      const part = chunk.slice(start, newline === -1 ? chunk.length : newline);
+      this.#stdoutBytes += Buffer.byteLength(part, "utf8");
+      if (this.#stdoutBytes > maxStdoutFrameBytes) {
+        // We can't reliably associate an incomplete frame with a pending request.
+        // Fail the connection instead of leaving requests waiting on a lost reply.
+        this.#failChild(child, new Error("roder app-server sent a response larger than 64 MiB"), true);
         return;
       }
-      this.#handleLine(line);
+      if (part) {
+        this.#stdoutParts.push(part);
+      }
+      if (newline === -1) {
+        return;
+      }
+      const line = this.#stdoutParts.join("").trim();
+      this.#clearStdoutFrame();
+      start = newline + 1;
+      if (line) {
+        this.#handleLine(line);
+      }
+    }
+  }
+
+  #clearStdoutFrame(): void {
+    this.#stdoutParts = [];
+    this.#stdoutBytes = 0;
+  }
+
+  #failChild(child: ChildProcessWithoutNullStreams, error: Error, terminate = false): void {
+    if (this.#child !== child) {
+      return;
+    }
+    const readySince = this.#readySince;
+    this.#child = null;
+    this.#readySince = null;
+    this.#clearStdoutFrame();
+    this.#rejectAll(error);
+    if (terminate) {
+      this.#terminateChild(child);
+    }
+    this.#setStatus({ ...this.#status, state: "error", message: error.message });
+    if (!this.#stopping && this.#hasEverBeenReady) {
+      this.#scheduleAutoRestart(readySince);
     }
   }
 
