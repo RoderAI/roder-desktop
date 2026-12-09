@@ -1,5 +1,6 @@
 import { messagesFromThread } from "@/lib/roder-thread";
 import { subagentMessagesForMessage } from "@/lib/subagent-messages";
+import { goalRuntimeMessageForMessage } from "@/lib/goal-runtime-messages";
 import type { TranscriptNavigationItem } from "@/lib/transcript-navigation";
 import type { RoderThread } from "@/types/roder";
 
@@ -45,7 +46,9 @@ export async function scanTranscriptNavigationHistory({
     }
     const items: TranscriptNavigationItem[] = [];
     for (const message of messagesFromThread(page.thread)) {
-      if (message.role !== "user" || subagentMessagesForMessage(message)) continue;
+      if (message.role !== "user" || subagentMessagesForMessage(message) || goalRuntimeMessageForMessage(message)) {
+        continue;
+      }
       const preview = message.text.trim() || (message.images?.length ? "Image attachment" : "");
       if (preview) items.push({ id: message.id, role: "user", preview: preview.slice(0, 640), rowIndex: -1 });
     }

@@ -2,6 +2,7 @@ import type { ConversationMessage, SubagentLifecycleEvent } from "@/types/roder"
 import { HISTORY_BLOCK_ITEMS, historyBlockRange } from "@/lib/sparse-transcript-history";
 import { groupToolMessagesForTranscript, type TranscriptMessageEntry } from "@/lib/tool-message-groups";
 import { subagentMessagesForMessage } from "@/lib/subagent-messages";
+import { goalRuntimeMessageForMessage } from "@/lib/goal-runtime-messages";
 
 export type TranscriptRow =
   | {
@@ -166,7 +167,10 @@ export function transcriptEntryDisclosureKey(entry: TranscriptMessageEntry, key:
     entry.kind === "readFileGroup" ||
     entry.kind === "readSkillGroup" ||
     entry.kind === "searchGroup" ||
-    (entry.kind === "message" && (entry.message.role === "tool" || subagentMessagesForMessage(entry.message)))
+    (entry.kind === "message" &&
+      (entry.message.role === "tool" ||
+        subagentMessagesForMessage(entry.message) ||
+        goalRuntimeMessageForMessage(entry.message)))
   ) {
     return `disclosure:${key}`;
   }
