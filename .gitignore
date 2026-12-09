@@ -29,6 +29,9 @@ coverage
 out/*
 resources/bin/*
 
+# Roder's per-repo local state (agent fork worktrees and the like).
+.roder/
+
 # React Doctor can install identical skills for many agent products.
 # Keep the repo-local Agents/Codex skill tracked and ignore generated duplicates.
 /*/skills/react-doctor/
