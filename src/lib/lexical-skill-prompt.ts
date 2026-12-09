@@ -300,19 +300,23 @@ export function registerSkillPromptPlainText(editor: LexicalEditor, readSkills: 
   };
 }
 
-export function registerSkillPromptSubmit(editor: LexicalEditor, onSubmit: () => void): () => void {
+export function registerSkillPromptSubmit(
+  editor: LexicalEditor,
+  onSubmit: (shift: boolean) => void,
+  allowShift?: () => boolean,
+): () => void {
   return editor.registerCommand(
     KEY_ENTER_COMMAND,
     (event) => {
       if (event?.defaultPrevented) {
         return true;
       }
-      if (!event || !isComposerSubmitKey(event)) {
+      if (!event || !isComposerSubmitKey(event, allowShift?.())) {
         return false;
       }
       event.preventDefault();
       event.stopPropagation();
-      onSubmit();
+      onSubmit(event.shiftKey);
       return true;
     },
     COMMAND_PRIORITY_CRITICAL,

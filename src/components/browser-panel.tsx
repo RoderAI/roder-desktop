@@ -1,8 +1,9 @@
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, Highlighter, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useLayoutEffect} from "react";
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import type { DesktopAttachment, BrowserSnapshot } from "@/types/roder";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { hasNativeBrowserOverlay, subscribeNativeBrowserOverlays } from "@/lib/native-browser-overlays";
 import type { NativeOverlayOcclusion } from "@/components/right-workspace-panel-shell";
 
 type BrowserPanelProps = {
@@ -27,6 +28,7 @@ export function BrowserPanel({
   });
 
   const syncBrowserBounds = useCallback(async (mode: "show" | "set"): Promise<BrowserSnapshot | null> => {
+    if (hasNativeBrowserOverlay()) return mode === "show" ? window.roderDesktop.browserHide() : null;
     const viewport = viewportRef.current;
     if (!viewport) {
       return null;
@@ -72,6 +74,7 @@ export function BrowserPanel({
 
     const resizeObserver = new ResizeObserver(() => void syncBounds("set"));
     resizeObserver.observe(viewport);
+    const unsubscribeOverlay = subscribeNativeBrowserOverlays(() => void syncBounds("show"));
     const handleResize = () => void syncBounds("set");
     window.addEventListener("resize", handleResize);
     requestAnimationFrame(() => void syncBounds("show"));
@@ -79,6 +82,7 @@ export function BrowserPanel({
     return () => {
       disposed = true;
       resizeObserver.disconnect();
+      unsubscribeOverlay();
       window.removeEventListener("resize", handleResize);
       void window.roderDesktop.browserHide().catch(reportBrowserError);
     };

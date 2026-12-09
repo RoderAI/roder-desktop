@@ -238,7 +238,9 @@ export function PluginsMarketplacePanel({ activeTab }: { activeTab: PluginSectio
 
             {visiblePlugins.length === 0 ? (
               <div className="col-span-full">
-                <PanelEmpty>No plugins found for this provider.</PanelEmpty>
+                <PanelEmpty>
+                  {loading ? <span role="status">Loading plugins...</span> : "No plugins found for this provider."}
+                </PanelEmpty>
               </div>
             ) : (
               visiblePlugins.map((plugin) => (

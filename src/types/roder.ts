@@ -443,6 +443,11 @@ export type RoderTokenUsage = {
   cached_prompt_tokens?: number;
   cache_creation_prompt_tokens?: number;
   service_tier?: string | null;
+  /**
+   * Tokens in the context window after the turn's latest model request. Only providers that run
+   * several requests per turn report it; the other counts sum every request.
+   */
+  context_tokens?: number | null;
 };
 
 export type RoderTurn = {

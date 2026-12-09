@@ -147,6 +147,14 @@ test("ComposerBottomBar marks Fast mode on the model trigger only when the model
   expect(triggerLabel(baseBottomBarProps({ fastMode: true }))).not.toContain("Fast mode");
 });
 
+test("new threads expose one workspace settings entry point at all widths", () => {
+  const html = renderToStaticMarkup(React.createElement(ComposerBottomBar, baseBottomBarProps({ activeThreadId: "" })));
+  expect(html.match(/aria-label="Workspace settings"/g)).toHaveLength(1);
+  expect(html).not.toContain('aria-label="Workspace and execution options"');
+  expect(html).not.toContain('aria-label="Execution machine for new thread"');
+  expect(html).not.toContain('aria-label="Manage worktrees"');
+});
+
 test("appendComposerDraftText separates non-empty drafts with a newline and avoids extra leading newlines", () => {
   expect(appendComposerDraftText("", "```sh\npnpm test\n```")).toBe("```sh\npnpm test\n```");
   expect(appendComposerDraftText("Check this failure:", "```sh\npnpm test\n```")).toBe(

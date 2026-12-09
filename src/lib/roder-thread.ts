@@ -415,10 +415,27 @@ export function messagesFromThread(thread: RoderThread | undefined): Conversatio
     return cachedMessages;
   }
 
-  const turns = turnsWithVisibleRoutingDecisions(thread.turns, thread.selectionMode?.type === "auto");
+  const turns = turnsWithVisibleRoutingDecisions(runningTurnLast(thread), thread.selectionMode?.type === "auto");
   const messages = turns.flatMap((turn) => cachedMessagesFromTurn(thread.id, turn));
   messagesByThread.set(thread, messages);
   return messages;
+}
+
+/**
+ * Turns render in start order, except that the running turn goes last. If another turn
+ * finished while it ran, its live output would otherwise sit above that turn's final
+ * answer, off-screen, leaving only a bare working indicator at the bottom.
+ */
+function runningTurnLast(thread: RoderThread): RoderTurn[] {
+  const turns = thread.turns ?? [];
+  // Partial thread snapshots can arrive without a status.
+  const status = thread.status as RoderThread["status"] | undefined;
+  const activeTurnId = status?.type === "running" ? status.activeTurnId : null;
+  const index = activeTurnId ? turns.findIndex((turn) => turn.id === activeTurnId) : -1;
+  if (index === -1 || index === turns.length - 1) {
+    return turns;
+  }
+  return [...turns.slice(0, index), ...turns.slice(index + 1), turns[index]];
 }
 
 function cachedMessagesFromTurn(threadId: string, turn: RoderTurn): ConversationMessage[] {
