@@ -134,7 +134,7 @@ test("empty route redirects to the new agent route after hydration", () => {
 });
 
 test("plugins installed and explore views are route-owned pages", () => {
-  expect(defaultPluginsRoute()).toBe("/plugins/explore");
+  expect(defaultPluginsRoute()).toBe("/plugins/installed");
   expect(pluginsRouteForSection("installed")).toBe("/plugins/installed");
   expect(pluginsRouteForSection("explore")).toBe("/plugins/explore");
   expect(isPluginsRoutePath("/plugins")).toBe(true);

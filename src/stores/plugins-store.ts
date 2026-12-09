@@ -25,6 +25,7 @@ type PluginsStore = {
   error: string | null;
   lastResult: string | null;
   load: (query?: string) => Promise<void>;
+  loadInstalled: () => Promise<void>;
   initializeMarketplaces: (selection: DefaultMarketplaceSelection, query?: string) => Promise<void>;
   setQuery: (query: string) => void;
   search: (query?: string) => Promise<void>;
@@ -60,6 +61,7 @@ export const usePluginsStore = create<PluginsStore>()((set, get) => ({
   error: null,
   lastResult: null,
   load: (query) => reloadSnapshot(set, get, true, query),
+  loadInstalled: () => withAction(set, () => reloadInstalledPlugins(set)),
   initializeMarketplaces: (selection, query) => initializeMarketplaceSnapshot(set, get, selection, query),
   setQuery: (query) => set({ query }),
   search: async (query) => {
@@ -149,8 +151,15 @@ export const usePluginsStore = create<PluginsStore>()((set, get) => ({
   uninstallPlugin: (variantKey) =>
     withAction(set, async () => {
       const result = await pluginsIpc.uninstallPlugin(variantKey);
-      set({ lastResult: result.removed ? `Uninstalled ${variantKey}` : `${variantKey} is not installed` });
-      await reloadSnapshot(set, get, false);
+      set(({ plugins }) => ({
+        lastResult: result.removed ? `Uninstalled ${variantKey}` : `${variantKey} is not installed`,
+        plugins: plugins.map((plugin) =>
+          plugin.installedVariants.includes(variantKey)
+            ? { ...plugin, installedVariants: plugin.installedVariants.filter((key) => key !== variantKey) }
+            : plugin,
+        ),
+      }));
+      await reloadInstalledPlugins(set);
     }),
   clearError: () => set({ error: null }),
 }));
@@ -169,17 +178,40 @@ async function initializeMarketplaceSnapshot(
   set: StoreSet,
   get: StoreGet,
   selection: DefaultMarketplaceSelection,
-  query?: string,
+  query = get().query,
 ): Promise<void> {
   await withAction(set, async () => {
-    const snapshot = await readSnapshot(get, query);
-    set(snapshot);
-
-    if (defaultMarketplacesNeedEnablement(snapshot.marketplaces, selection)) {
-      await pluginsIpc.installDefaultMarketplaces(selection);
-      set(await readSnapshot(get));
+    // Installed plugins don't depend on providers being enabled or the catalog loading.
+    const results = await Promise.allSettled([
+      initializePluginCatalog(set, selection, query),
+      reloadInstalledPlugins(set),
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
     }
   });
+}
+
+async function reloadInstalledPlugins(set: StoreSet): Promise<void> {
+  const { plugins } = await pluginsIpc.listInstalledPlugins();
+  set({ installedPlugins: plugins });
+}
+
+async function initializePluginCatalog(
+  set: StoreSet,
+  selection: DefaultMarketplaceSelection,
+  query: string,
+): Promise<void> {
+  const { marketplaces } = await pluginsIpc.listMarketplaces();
+  set({ marketplaces });
+  if (defaultMarketplacesNeedEnablement(marketplaces, selection)) {
+    await pluginsIpc.installDefaultMarketplaces(selection);
+    set(await pluginsIpc.listMarketplaces());
+  }
+  const { plugins } = await pluginsIpc.searchMarketplacePlugins(query);
+  set({ plugins, query });
 }
 
 async function ensureDefaultMarketplaceSnapshot(

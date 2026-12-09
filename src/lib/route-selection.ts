@@ -205,7 +205,7 @@ export function defaultRouteForHydratedState(): string {
 }
 
 export function defaultPluginsRoute(): PluginRoutePath {
-  return "/plugins/explore";
+  return "/plugins/installed";
 }
 
 export function pluginsRouteForSection(section: PluginSection): PluginRoutePath {
