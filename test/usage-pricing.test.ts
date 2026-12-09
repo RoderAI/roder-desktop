@@ -74,7 +74,15 @@ test("a name the catalog lacks uses the closest listed name that it extends", ()
 test("the bundled snapshot prices the models the harnesses log", () => {
   const pricing = new UsagePricing();
   const tokens = { ...none, inputTokens: million };
-  for (const model of ["claude-sonnet-4-5-20250929", "claude-opus-4-7", "claude-haiku-4-5-20251001", "gpt-5.1-codex"]) {
+  for (const model of [
+    "claude-sonnet-4-5-20250929",
+    "claude-opus-4-7",
+    "claude-opus-5-5",
+    "claude-fable-5-2",
+    "claude-haiku-4-5-20251001",
+    "gpt-5.1-codex",
+    "gpt-6.2-astra",
+  ]) {
     expect([model, (pricing.estimate(model, tokens) ?? 0) > 0]).toEqual([model, true]);
   }
 });
