@@ -589,3 +589,41 @@ test("itemStarted after tools keeps later assistant messages chronological", () 
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
+
+test("a running turn renders after turns that finished while it ran", () => {
+  const userItem = (id: string, text: string) => ({ id, type: "userMessage", text, status: "completed" });
+  const answer = (id: string, text: string) => ({ id, type: "agentMessage", text, status: "completed" });
+  const running = {
+    ...thread("thread-a", 100),
+    status: { type: "running", activeTurnId: "turn-hidden", activeFlags: [] },
+    turns: [
+      {
+        id: "turn-hidden",
+        status: "inProgress",
+        itemsView: "default",
+        items: [userItem("u1", "steered prompt"), answer("a1", "still working on it")],
+      },
+      {
+        id: "turn-done",
+        status: "completed",
+        itemsView: "default",
+        items: [userItem("u2", "queued prompt"), answer("a2", "final answer")],
+      },
+    ],
+  };
+
+  expect(messagesFromThread(running).map((message) => message.text)).toEqual([
+    "queued prompt",
+    "final answer",
+    "steered prompt",
+    "still working on it",
+  ]);
+  // Once idle, turns go back to start order.
+  const idle = { ...running, status: { type: "idle", activeTurnId: null, activeFlags: [] } };
+  expect(messagesFromThread(idle).map((message) => message.text)).toEqual([
+    "steered prompt",
+    "still working on it",
+    "queued prompt",
+    "final answer",
+  ]);
+});

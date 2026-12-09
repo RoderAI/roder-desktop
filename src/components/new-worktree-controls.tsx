@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, Circle, Settings2 } from "lucide-react";
+import { CloudMachinePicker } from "@/components/cloud-machine-picker";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,6 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { DotMatrixSpinner } from "@/components/ui/dot-matrix-spinner";
 import { useMountEffect } from "@/hooks/use-mount-effect";
@@ -21,7 +23,58 @@ import {
 import { useCloudMachinesStore } from "@/stores/cloud-machines-store";
 import { useRoderStore } from "@/stores/roder-store";
 
-export function NewWorktreeCheckbox({ disabled }: { disabled: boolean }): React.JSX.Element | null {
+export function WorkspaceSettingsButton({
+  machineDisabled,
+  worktreeDisabled,
+}: {
+  machineDisabled: boolean;
+  worktreeDisabled: boolean;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!updating) setOpen(next);
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 gap-1.5 rounded-full px-2 text-muted-foreground @[520px]:h-8"
+            aria-label="Workspace settings"
+            title="Workspace settings"
+          />
+        }
+      >
+        <Settings2 className="size-3.5" aria-hidden="true" />
+        <span className="hidden @[420px]:inline">Workspace</span>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Workspace settings</DialogTitle>
+          <DialogDescription>Choose where the new thread runs and configure its Git checkout.</DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/30 px-2.5 py-1">
+          <span className="font-medium">Execution machine</span>
+          <CloudMachinePicker disabled={machineDisabled || updating} className="max-w-[60%] text-base" />
+        </div>
+        <NewWorktreeControls disabled={worktreeDisabled} onUpdating={setUpdating} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function NewWorktreeControls({
+  disabled,
+  onUpdating,
+}: {
+  disabled: boolean;
+  onUpdating: (updating: boolean) => void;
+}): React.JSX.Element | null {
   const machine = useCloudMachinesStore((state) => state.selectedMachineId);
   const workspaceId = useRoderStore((state) => state.selectedWorkspaceId);
   const rootId = useRoderStore((state) => state.selectedRootId);
@@ -39,17 +92,25 @@ export function NewWorktreeCheckbox({ disabled }: { disabled: boolean }): React.
       key={JSON.stringify([workspaceId, rootId])}
       context={{ workspaceId, rootId }}
       disabled={disabled}
+      onUpdating={onUpdating}
     />
   );
 }
 
-function LocalWorktreeControls({ context, disabled }: { context: LocalWorktreeContext; disabled: boolean }) {
+function LocalWorktreeControls({
+  context,
+  disabled,
+  onUpdating,
+}: {
+  context: LocalWorktreeContext;
+  disabled: boolean;
+  onUpdating: (updating: boolean) => void;
+}) {
   const draft = useRoderStore((state) => state.draftWorktree);
   const setDraft = useRoderStore((state) => state.setDraftWorktree);
   const syncWorkspaces = useRoderStore((state) => state.syncWorktreeWorkspaces);
   const [list, setList] = useState<LocalWorktreeList>();
   const [error, setError] = useState("");
-  const [managing, setManaging] = useState(false);
   const [removing, setRemoving] = useState<LocalWorktree>();
   const [updating, setUpdating] = useState(false);
   const checked = worktreeMatchesFolder(draft, context);
@@ -60,7 +121,9 @@ function LocalWorktreeControls({ context, disabled }: { context: LocalWorktreeCo
       (result) => {
         if (mounted) setList(result);
       },
-      () => undefined,
+      (error) => {
+        if (mounted) setError((error as Error).message);
+      },
     );
     return () => {
       mounted = false;
@@ -77,6 +140,7 @@ function LocalWorktreeControls({ context, disabled }: { context: LocalWorktreeCo
 
   async function remove(entry: LocalWorktree) {
     setUpdating(true);
+    onUpdating(true);
     setError("");
     try {
       const workspaces = await window.roderDesktop.removeWorktree(context, entry.path);
@@ -88,66 +152,40 @@ function LocalWorktreeControls({ context, disabled }: { context: LocalWorktreeCo
       setError((error as Error).message);
     } finally {
       setUpdating(false);
+      onUpdating(false);
     }
   }
 
-  if (!list?.currentPath) return null;
-
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
-      <label
-        className="composer-toolbar-control flex h-7 items-center gap-1.5 rounded-lg px-2 text-base has-disabled:opacity-50"
-        title="On first send, check out the current commit into a separate Git worktree."
-      >
-        <input
-          type="checkbox"
-          className="size-3.5 accent-foreground focus-visible:outline-ring"
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => setDraft(event.currentTarget.checked ? context : null)}
-        />
-        New worktree
-      </label>
-      <Button
-        type="button"
-        size="icon-xs"
-        variant="ghost"
-        aria-label="Manage worktrees"
-        title="Manage worktrees"
-        disabled={disabled}
-        onClick={() => {
-          setError("");
-          setManaging(true);
-          void refresh();
-        }}
-      >
-        <Settings2 className="size-3.5" />
-      </Button>
-      <Dialog
-        open={managing}
-        onOpenChange={(open) => {
-          if (updating) return;
-          setManaging(open);
-          if (!open) {
-            setRemoving(undefined);
-            setError("");
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{removing ? "Remove worktree?" : "Git worktrees"}</DialogTitle>
-            <DialogDescription>
+    <section className="space-y-2 border-t border-border pt-3" aria-label="Git worktrees">
+      {error && (
+        <p role="alert" className="break-words text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {list?.currentPath ? (
+        <>
+          <label
+            className="composer-toolbar-control flex h-7 items-center gap-1.5 rounded-lg px-2 text-base has-disabled:opacity-50"
+            title="On first send, check out the current commit into a separate Git worktree."
+          >
+            <input
+              type="checkbox"
+              className="size-3.5 accent-foreground focus-visible:outline-ring"
+              checked={checked}
+              disabled={disabled || updating}
+              onChange={(event) => setDraft(event.currentTarget.checked ? context : null)}
+            />
+            New worktree
+          </label>
+          <div>
+            <h3 className="font-medium">{removing ? "Remove worktree?" : "Git worktrees"}</h3>
+            <p className="text-sm leading-5 text-muted-foreground">
               {removing
                 ? `Remove the checkout for ${checkoutLabel(removing)} from disk? The branch and archived thread history are kept.`
                 : "To remove a Roder worktree, archive its threads, clear local changes, and merge its commits."}
-            </DialogDescription>
-          </DialogHeader>
-          {error && (
-            <p role="alert" className="break-words text-sm text-destructive">
-              {error}
             </p>
-          )}
+          </div>
           {removing ? (
             <DialogFooter>
               <Button variant="outline" disabled={updating} onClick={() => setRemoving(undefined)}>
@@ -171,7 +209,7 @@ function LocalWorktreeControls({ context, disabled }: { context: LocalWorktreeCo
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={updating}
+                      disabled={disabled || updating}
                       onClick={() => {
                         setError("");
                         setRemoving(entry);
@@ -188,9 +226,13 @@ function LocalWorktreeControls({ context, disabled }: { context: LocalWorktreeCo
               ))}
             </ul>
           )}
-        </DialogContent>
-      </Dialog>
-    </div>
+        </>
+      ) : !error ? (
+        <p className="text-sm text-muted-foreground">
+          {list ? "Worktrees are available in Git repositories." : "Loading Git worktrees..."}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

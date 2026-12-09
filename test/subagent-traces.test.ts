@@ -235,9 +235,7 @@ test("team/member/messageDelta lazily discovers a member and keeps a rolling blu
   expect(slice.subagentLifecycleByThread[fallbackThreadId].at(-1)?.verb).toBe("started working");
 
   // Simulate many tiny deltas (live runs emit 100+) — store only a rolling blurb.
-  let activity = "Hello";
   for (const piece of [" from", " the", " subagent", " that", " keeps", " writing", " more", " text", " until", " over."]) {
-    activity += piece;
     slice = {
       ...slice,
       ...reduceSubagentTraceNotification(

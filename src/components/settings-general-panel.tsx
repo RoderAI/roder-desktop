@@ -5,7 +5,9 @@ import { BACKEND_ORDER, backendDisplayName } from "@/components/agent-backend-pi
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import type { BusySubmitAction } from "@/lib/busy-submit";
 import { formatIpcError } from "@/lib/ipc-error";
+import { useComposerPreferencesStore } from "@/stores/composer-preferences-store";
 import {
   roderIpc,
   type HostedWebSearchMode,
@@ -301,8 +303,58 @@ export function GeneralSettingsPanel(): React.JSX.Element {
         {error && <div className="border-t border-border px-4 py-2 text-base text-destructive">{error}</div>}
       </section>
 
+      <ComposerSettingsCard />
+
       <EngineRuntimeSettingsCard workspacePath={workspacePath} />
     </div>
+  );
+}
+
+const BUSY_SUBMIT_ITEMS: Record<BusySubmitAction, string> = {
+  queue: "Queue",
+  steer: "Steer",
+};
+
+function ComposerSettingsCard(): React.JSX.Element {
+  const busySubmitAction = useComposerPreferencesStore((state) => state.busySubmitAction);
+  const setBusySubmitAction = useComposerPreferencesStore((state) => state.setBusySubmitAction);
+  return (
+    <section className="rounded-xl bg-card shadow-sm ring-1 ring-border/70">
+      <header className="border-b border-border px-4 py-3">
+        <h2 className="text-base font-medium">Composer</h2>
+        <p className="mt-1 text-base text-muted-foreground">How messages behave while Roder is working</p>
+      </header>
+      <div className="divide-y divide-border px-4">
+        <SettingsRow
+          label="Send while running"
+          description="Queue waits for the run to finish. Steer redirects it. Shift+Enter or Shift-click does the other."
+        >
+          <Select
+            items={BUSY_SUBMIT_ITEMS}
+            value={busySubmitAction}
+            onValueChange={(value) => {
+              if (value === "queue" || value === "steer") setBusySubmitAction(value);
+            }}
+          >
+            <SelectTrigger
+              aria-label="Send while running"
+              className="w-[220px] max-w-full border border-border bg-card"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {(Object.keys(BUSY_SUBMIT_ITEMS) as BusySubmitAction[]).map((action) => (
+                  <SelectItem key={action} value={action}>
+                    {BUSY_SUBMIT_ITEMS[action]}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </SettingsRow>
+      </div>
+    </section>
   );
 }
 

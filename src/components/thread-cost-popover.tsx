@@ -30,18 +30,17 @@ export function formatCompactTokenCount(tokens: number): string {
   return Math.max(0, Math.round(tokens)).toLocaleString();
 }
 
-export function resolveThreadLiveTokens(thread: RoderThread | undefined): number {
-  if (!thread) return 0;
-  const threadUsage = thread.usage;
-  if (threadUsage) {
-    const total = threadUsage.total_tokens || threadUsage.prompt_tokens + threadUsage.completion_tokens;
-    if (total > 0) return total;
-  }
-  const latestTurnUsage = thread.turns?.findLast((turn) => Boolean(turn.usage))?.usage;
-  if (latestTurnUsage) {
-    return latestTurnUsage.total_tokens || latestTurnUsage.prompt_tokens + latestTurnUsage.completion_tokens;
-  }
-  return 0;
+/**
+ * Tokens currently in the thread's context window, or null when nobody reported it.
+ *
+ * Thread usage is a lifetime total and turn usage sums every model request in the turn, so neither
+ * is a context size. Only `context_tokens` on the latest turn that reported usage measures the
+ * context after its last request; an older turn's value is stale once a newer turn ran.
+ */
+export function resolveThreadContextTokens(thread: RoderThread | undefined): number | null {
+  const latestUsage = thread?.turns?.findLast((turn) => Boolean(turn.usage))?.usage;
+  const contextTokens = latestUsage?.context_tokens;
+  return typeof contextTokens === "number" && contextTokens > 0 ? contextTokens : null;
 }
 
 export function resolveModelContextWindow(
@@ -78,26 +77,26 @@ export function resolveModelContextWindow(
 }
 
 export function formatContextTriggerLabel({
-  liveTokens,
+  contextTokens,
   contextWindow,
   isRunning,
   hasLoadedCost,
   estimatedCost,
   partial,
 }: {
-  liveTokens: number;
+  contextTokens: number | null;
   contextWindow: number | null;
   isRunning: boolean;
   hasLoadedCost: boolean;
   estimatedCost: number | null;
   partial: boolean;
 }): string {
-  if (liveTokens > 0 && contextWindow && contextWindow > 0) {
-    const percent = Math.min(100, Math.round((liveTokens / contextWindow) * 100));
-    return `${formatCompactTokenCount(liveTokens)} / ${formatCompactTokenCount(contextWindow)} (${percent}%)`;
+  if (contextTokens && contextWindow && contextWindow > 0) {
+    const percent = Math.min(100, Math.round((contextTokens / contextWindow) * 100));
+    return `${formatCompactTokenCount(contextTokens)} / ${formatCompactTokenCount(contextWindow)} (${percent}%)`;
   }
-  if (liveTokens > 0) {
-    return `${formatCompactTokenCount(liveTokens)} tokens`;
+  if (contextTokens) {
+    return `${formatCompactTokenCount(contextTokens)} tokens`;
   }
   if (isRunning) {
     return "Running...";
@@ -150,7 +149,7 @@ export function ThreadAccountingSummary({
   refreshing = false,
   scanLimited = false,
   scanAtMaximum = false,
-  liveTokens = 0,
+  contextTokens = null,
   contextWindow = null,
   routingDecision = null,
   threadBusy = false,
@@ -168,7 +167,7 @@ export function ThreadAccountingSummary({
   refreshing?: boolean;
   scanLimited?: boolean;
   scanAtMaximum?: boolean;
-  liveTokens?: number;
+  contextTokens?: number | null;
   contextWindow?: number | null;
   routingDecision?: InferenceRoutingDecisionEvent | null;
   threadBusy?: boolean;
@@ -193,9 +192,10 @@ export function ThreadAccountingSummary({
     trace: "Trace only",
     unavailable: "No model attribution",
   };
-  const meterTokens = liveTokens > 0 ? liveTokens : ownThread?.usageAvailable ? ownThread.usage.totalTokens : 0;
   const contextPercent =
-    contextWindow && contextWindow > 0 ? Math.min(100, Math.round((meterTokens / contextWindow) * 100)) : null;
+    contextTokens && contextWindow && contextWindow > 0
+      ? Math.min(100, Math.round((contextTokens / contextWindow) * 100))
+      : null;
   const meterBarColor =
     contextPercent !== null && contextPercent >= 90
       ? "bg-rose-500"
@@ -211,22 +211,30 @@ export function ThreadAccountingSummary({
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="font-medium text-foreground">Context window</span>
               <span className="tabular-nums text-muted-foreground">
-                {meterTokens.toLocaleString()} / {contextWindow.toLocaleString()} ({contextPercent ?? 0}%)
+                {contextTokens && contextPercent !== null
+                  ? `${contextTokens.toLocaleString()} / ${contextWindow.toLocaleString()} (${contextPercent}%)`
+                  : `${contextWindow.toLocaleString()} max`}
               </span>
             </div>
-            <div
-              role="progressbar"
-              aria-label="Context window usage"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={contextPercent ?? 0}
-              className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
-            >
+            {contextPercent !== null ? (
               <div
-                className={cn("h-full rounded-full transition-[width] duration-200", meterBarColor)}
-                style={{ width: `${contextPercent ?? 0}%` }}
-              />
-            </div>
+                role="progressbar"
+                aria-label="Context window usage"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={contextPercent}
+                className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
+              >
+                <div
+                  className={cn("h-full rounded-full transition-[width] duration-200", meterBarColor)}
+                  style={{ width: `${contextPercent}%` }}
+                />
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Not reported for this turn. Recorded tokens below sum every request, so they are not the context size.
+              </p>
+            )}
           </div>
         ) : null}
 
@@ -518,12 +526,12 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
   const partial = estimate.partial;
   const scanLimited = estimate.skippedTurns > 0 || estimate.threads.length >= scanLimits.maxThreads;
   const scanAtMaximum = scanLimits.maxTracePages >= 8192 && scanLimits.maxThreads >= 2000;
-  const liveTokens = resolveThreadLiveTokens(thread);
+  const contextTokens = resolveThreadContextTokens(thread);
   const contextWindow = resolveModelContextWindow(thread, providers ?? [], models ?? []);
   const isRunning = thread?.status?.type === "running";
   const latestTurnId = thread?.turns?.at(-1)?.id ?? thread?.status?.activeTurnId ?? "";
   const triggerLabel = formatContextTriggerLabel({
-    liveTokens,
+    contextTokens,
     contextWindow,
     isRunning,
     hasLoadedCost: status === "ready",
@@ -673,7 +681,7 @@ export function ThreadCostPopover({ threadId }: { threadId: string }): React.JSX
               refreshing={isRefreshing}
               scanLimited={scanLimited}
               scanAtMaximum={scanAtMaximum}
-              liveTokens={liveTokens}
+              contextTokens={contextTokens}
               contextWindow={contextWindow}
               routingDecision={routingDecision}
               threadBusy={isRunning}

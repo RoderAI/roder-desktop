@@ -982,6 +982,48 @@ code[data-streamdown="inline-code"] {
 }
 
 /*
+ * MODEL PICKER ANIMATION STORYBOARD
+ *
+ * Open (relative to trigger press):
+ *   0ms   backdrop fades in, dimming the transcript and composer behind the picker
+ *   0ms   picker grows out of the trigger: opacity 0, y 10px, scale 0.94
+ * 240ms   picker settles at y 0, scale 1 (spring-like ease-out)
+ * Close is quicker (140ms) and travels less so dismissing never feels slow.
+ */
+.model-picker-backdrop {
+  transition: opacity 200ms ease-out;
+}
+
+.model-picker-backdrop[data-starting-style],
+.model-picker-backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+.model-picker-backdrop[data-ending-style] {
+  transition-duration: 140ms;
+}
+
+.model-picker-popup {
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 160ms ease-out,
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.model-picker-popup[data-starting-style] {
+  opacity: 0;
+  transform: translateY(10px) scale(0.94);
+}
+
+.model-picker-popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition:
+    opacity 140ms ease-in,
+    transform 140ms ease-in;
+}
+
+/*
  * DIALOG ANIMATION STORYBOARD
  *
  * Read top-to-bottom. Values are relative to open/close trigger.
@@ -1195,6 +1237,13 @@ code[data-streamdown="inline-code"] {
   .dropdown-menu-popup[data-side="top"][data-starting-style],
   .dropdown-menu-popup[data-side="top"][data-ending-style] {
     opacity: 1;
+    transform: none;
+  }
+
+  /* Keep the fade so open state stays legible, drop the movement. */
+  .model-picker-popup,
+  .model-picker-popup[data-starting-style],
+  .model-picker-popup[data-ending-style] {
     transform: none;
   }
 

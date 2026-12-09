@@ -78,7 +78,7 @@ export function CloudMachinePicker({
       value={selectedMachineId}
       onChange={(event) => select(event.currentTarget.value)}
       className={cn(
-        "h-7 min-w-0 max-w-32 cursor-pointer rounded-full border-0 bg-transparent px-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 @[520px]:h-8 @[520px]:max-w-52 @[520px]:px-2.5 @[520px]:text-base",
+        "h-7 min-w-0 max-w-32 cursor-pointer rounded-full border-0 bg-transparent px-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50 @[520px]:h-8 @[520px]:max-w-52 @[520px]:px-2.5 @[520px]:text-base",
         selectedMachineId && "bg-accent/60 text-foreground",
         className,
       )}

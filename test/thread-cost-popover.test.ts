@@ -6,6 +6,7 @@ import {
   ThreadCostPopover,
   formatContextTriggerLabel,
   resolveModelContextWindow,
+  resolveThreadContextTokens,
 } from "../src/components/thread-cost-popover";
 import {
   clearRoutingDecisions,
@@ -353,7 +354,38 @@ test("ThreadCostPopover defers loadThreadCostTree while closed and renders live 
       updatedAt: 2,
       cwd: "/repo",
       status: { type: "running", activeTurnId: "turn-1", activeFlags: [] },
-      usage: { prompt_tokens: 45_000, completion_tokens: 5_000, total_tokens: 50_000 },
+      // Lifetime totals sum every request; they are not the context size.
+      usage: { prompt_tokens: 1_850_000, completion_tokens: 50_000, total_tokens: 1_900_000 },
+      turns: [
+        {
+          id: "turn-0",
+          items: [],
+          itemsView: "full",
+          status: "completed",
+          usage: { prompt_tokens: 900_000, completion_tokens: 9_000, total_tokens: 909_000, context_tokens: 50_000 },
+        },
+        { id: "turn-1", items: [], itemsView: "full", status: "inProgress" },
+      ],
+    },
+    "thread-summed": {
+      id: "thread-summed",
+      preview: "Native thread",
+      modelProvider: "openai",
+      model: "gpt-6.2-sol",
+      createdAt: 1,
+      updatedAt: 2,
+      cwd: "/repo",
+      status: { type: "idle" },
+      usage: { prompt_tokens: 1_887_535, completion_tokens: 8_814, total_tokens: 1_896_349 },
+      turns: [
+        {
+          id: "turn-0",
+          items: [],
+          itemsView: "full",
+          status: "completed",
+          usage: { prompt_tokens: 1_887_535, completion_tokens: 8_814, total_tokens: 1_896_349 },
+        },
+      ],
     },
     "thread-starting": {
       id: "thread-starting",
@@ -370,7 +402,13 @@ test("ThreadCostPopover defers loadThreadCostTree while closed and renders live 
 
   const liveHtml = renderToStaticMarkup(React.createElement(ThreadCostPopover, { threadId: "thread-live" }));
   expect(liveHtml).toContain("50k / 200k (25%)");
+  expect(liveHtml).not.toContain("1.9M");
   expect(liveHtml).not.toContain("Cost unavailable");
+
+  // Summed usage without context_tokens must not be presented as context size.
+  const summedHtml = renderToStaticMarkup(React.createElement(ThreadCostPopover, { threadId: "thread-summed" }));
+  expect(summedHtml).not.toContain("/ 200k");
+  expect(summedHtml).not.toContain("1.9M");
 
   const startingHtml = renderToStaticMarkup(React.createElement(ThreadCostPopover, { threadId: "thread-starting" }));
   expect(startingHtml).toContain("Running...");
@@ -384,7 +422,7 @@ test("ThreadCostPopover defers loadThreadCostTree while closed and renders live 
   ).toBe(200_000);
   expect(
     formatContextTriggerLabel({
-      liveTokens: 0,
+      contextTokens: null,
       contextWindow: 200_000,
       isRunning: false,
       hasLoadedCost: false,
@@ -392,6 +430,42 @@ test("ThreadCostPopover defers loadThreadCostTree while closed and renders live 
       partial: false,
     }),
   ).toBe("Usage");
+});
+
+test("context size is the latest reported turn context, never lifetime or summed per-turn totals", () => {
+  const turn = (id: string, usage?: NonNullable<RoderThread["turns"]>[number]["usage"]) => ({
+    id,
+    items: [],
+    itemsView: "full",
+    status: usage ? ("completed" as const) : ("inProgress" as const),
+    usage,
+  });
+  const thread = (turns: NonNullable<RoderThread["turns"]>) =>
+    ({
+      usage: { prompt_tokens: 13_697_357, completion_tokens: 53_898, total_tokens: 13_751_255 },
+      turns,
+    }) as RoderThread;
+  const summed = { prompt_tokens: 4_668_566, completion_tokens: 14_217, total_tokens: 4_682_783 };
+  const reported = {
+    prompt_tokens: 6_992_426,
+    completion_tokens: 30_334,
+    total_tokens: 7_022_760,
+    context_tokens: 171_397,
+  };
+
+  expect(resolveThreadContextTokens(thread([turn("a", summed), turn("b", reported), turn("c")]))).toBe(171_397);
+  // The latest usage wins; an older reported context is stale once a newer turn ran.
+  expect(resolveThreadContextTokens(thread([turn("a", reported), turn("b", summed)]))).toBeNull();
+  expect(resolveThreadContextTokens(thread([]))).toBeNull();
+  expect(resolveThreadContextTokens(undefined)).toBeNull();
+});
+
+test("ThreadAccountingSummary does not fill an unreported context meter with recorded thread totals", () => {
+  const content = text(render({ contextTokens: null, contextWindow: 500_000 }));
+  expect(content).toContain("Context window");
+  expect(content).toContain("500,000");
+  expect(content).toContain("Not reported for this turn");
+  expect(content).not.toContain("(100%)");
 });
 
 test("ThreadAccountingSummary renders context progress bar, resolved Auto-routing model, and Compact context action", () => {
@@ -416,7 +490,7 @@ test("ThreadAccountingSummary renders context progress bar, resolved Auto-routin
   expect(decision).not.toBeNull();
 
   const html = render({
-    liveTokens: 80_000,
+    contextTokens: 80_000,
     contextWindow: 200_000,
     routingDecision: decision,
     onCompact: () => undefined,

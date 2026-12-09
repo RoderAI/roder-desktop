@@ -198,6 +198,29 @@ test("submit command consumes plain enter without inserting a newline", () => {
   unregisterPlainText();
 });
 
+test("submit command reports Shift during a run and leaves Alt+Shift+Enter for a new line", () => {
+  const editor = createSkillPromptEditor();
+  const unregisterPlainText = registerSkillPromptPlainText(editor, () => []);
+  const submitted: boolean[] = [];
+  const unregisterSubmit = registerSkillPromptSubmit(
+    editor,
+    (shift) => submitted.push(shift),
+    () => true,
+  );
+
+  writeSkillPromptEditorText(editor, "follow up", [], "follow up".length);
+  editor.dispatchCommand(SKILL_PROMPT_ENTER_COMMAND, keyboardEvent("Enter", { shiftKey: true }));
+  expect(submitted).toEqual([true]);
+  expect(readSkillPromptEditorText(editor)).toBe("follow up");
+
+  editor.dispatchCommand(SKILL_PROMPT_ENTER_COMMAND, keyboardEvent("Enter", { altKey: true, shiftKey: true }));
+  expect(submitted).toEqual([true]);
+  expect(readSkillPromptEditorText(editor)).toBe("follow up\n");
+
+  unregisterSubmit();
+  unregisterPlainText();
+});
+
 test("plain-text command adapter removes skill tokens as a unit", () => {
   const editor = createSkillPromptEditor();
   const skills = [skill({ name: "commit" })];

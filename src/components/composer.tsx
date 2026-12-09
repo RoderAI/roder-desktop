@@ -1,6 +1,8 @@
 import { createEmptyHistoryState, registerHistory } from "@lexical/history";
 import { ArrowDown, Pencil, Trash2 } from "lucide-react";
-import { ComposerBottomBar } from "@/components/composer-bottom-bar";
+import { ComposerBottomBar, type SubmitOptions } from "@/components/composer-bottom-bar";
+import { resolveBusySubmitAction } from "@/lib/busy-submit";
+import { useComposerPreferencesStore } from "@/stores/composer-preferences-store";
 import { WorktreeSetupProgress } from "@/components/new-worktree-controls";
 import { errorMessage } from "@/lib/error-message";
 import { roderIpc } from "@/lib/roder-ipc";
@@ -216,6 +218,7 @@ export function Composer({
   });
   const resolvedProjectPath = projectPath ?? (selectedCloudMachineWorkspace || selectedWorkspaceCwd || statusCwd || "");
   const draftKey = composerDraftKey(activeThreadId, resolvedProjectPath);
+  const busySubmitAction = useComposerPreferencesStore((state) => state.busySubmitAction);
 
   const [prompt, setPrompt] = useState(() => useComposerDraftsStore.getState().getDraft(draftKey)?.prompt ?? "");
   const [forking, setForking] = useState(false);
@@ -516,7 +519,7 @@ export function Composer({
     onCommandSubmit: (invocation) => void submitCommand(invocation),
   });
 
-  async function submit(): Promise<void> {
+  async function submit(options: SubmitOptions = {}): Promise<void> {
     if (attachmentPreparation.pending > 0) return;
     const value = prompt.trim();
     if (!value && attachmentsRef.current.length === 0) {
@@ -532,7 +535,21 @@ export function Composer({
     attachmentsRef.current = [];
     changeAttachmentsRef.current([]);
     if (queueBusy) {
-      onQueuePrompt(activeQueueKey, value, submittedAttachments);
+      const action = resolveBusySubmitAction({
+        preferred: busySubmitAction,
+        inverted: Boolean(options.invert),
+        canSteer: busy,
+      });
+      if (action === "queue") {
+        onQueuePrompt(activeQueueKey, value, submittedAttachments);
+        return;
+      }
+      try {
+        await onSteer(value, submittedAttachments);
+      } catch {
+        // The store surfaces the steer error; put the draft back so nothing is lost.
+        restorePromptEditor(value, submittedAttachments, submitDraftKey);
+      }
       return;
     }
     try {
@@ -840,7 +857,8 @@ export function Composer({
             activeCompletionId={activeCompletionOptionId}
             onChange={handlePromptEditorChange}
             onKeyDownCapture={handlePromptEditorKeyDownCapture}
-            onSubmitKey={() => void submit()}
+            onSubmitKey={(invert) => void submit({ invert })}
+            allowShiftSubmit={busy && canSubmit}
             onPaste={handlePaste}
           />
           {recordingError && <div className="text-sm text-destructive px-1 pb-2">{recordingError}</div>}
@@ -893,7 +911,8 @@ export function Composer({
             onSelectedAutoModelChange={onSelectedAutoModelChange}
             onSelectedReasoningChange={onSelectedReasoningChange}
             onFastModeChange={onFastModeChange}
-            onSubmit={() => void submit()}
+            busySubmitAction={busySubmitAction}
+            onSubmit={(options) => void submit(options)}
             onStop={() => void onStop()}
           />
         </div>
@@ -986,7 +1005,8 @@ type SkillPromptEditorProps = {
   activeCompletionId: string | undefined;
   onChange: (value: string, caret: number) => void;
   onKeyDownCapture: (event: React.KeyboardEvent<HTMLDivElement>) => void;
-  onSubmitKey: () => void;
+  onSubmitKey: (shift: boolean) => void;
+  allowShiftSubmit: boolean;
   onPaste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
 };
 
@@ -1002,17 +1022,20 @@ function SkillPromptEditor({
   onChange,
   onKeyDownCapture,
   onSubmitKey,
+  allowShiftSubmit,
   onPaste,
 }: SkillPromptEditorProps): React.JSX.Element {
   const editorRootRef = useRef<HTMLDivElement | null>(null);
   const skillsRef = useRef(skills);
   const onChangeRef = useRef(onChange);
   const onSubmitKeyRef = useRef(onSubmitKey);
+  const allowShiftSubmitRef = useRef(allowShiftSubmit);
   // Registered Lexical commands read the latest callbacks without re-registering on every store update.
   useLayoutEffect(() => {
     skillsRef.current = skills;
     onChangeRef.current = onChange;
     onSubmitKeyRef.current = onSubmitKey;
+    allowShiftSubmitRef.current = allowShiftSubmit;
   });
 
   useEffect(() => {
@@ -1028,7 +1051,15 @@ function SkillPromptEditor({
 
   useEffect(() => registerSkillPromptPlainText(editor, () => skillsRef.current), [editor]);
 
-  useEffect(() => registerSkillPromptSubmit(editor, () => onSubmitKeyRef.current()), [editor]);
+  useEffect(
+    () =>
+      registerSkillPromptSubmit(
+        editor,
+        (shift) => onSubmitKeyRef.current(shift),
+        () => allowShiftSubmitRef.current,
+      ),
+    [editor],
+  );
 
   useEffect(() => registerHistory(editor, createEmptyHistoryState(), 300), [draftKey, editor]);
 

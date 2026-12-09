@@ -1,4 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
+import { nativeBrowserOverlayRef } from "@/lib/native-browser-overlays";
 import { Slider } from "@base-ui/react/slider";
 import { Check, Layers3, Search, Settings2, Sparkles, X, Zap } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -125,11 +126,15 @@ export function UnifiedModelPicker(props: UnifiedModelPickerProps): React.JSX.El
         <DropdownTriggerChevron className="size-3.5 @[520px]:size-4" />
       </Popover.Trigger>
       <Popover.Portal>
+        <Popover.Backdrop
+          ref={nativeBrowserOverlayRef}
+          className="model-picker-backdrop fixed inset-0 z-50 bg-black/15 dark:bg-black/45"
+        />
         <Popover.Positioner side="top" align="end" sideOffset={8} collisionPadding={12} className="z-50">
           <Popover.Popup
             data-unified-model-picker=""
             initialFocus={searchRef}
-            className="relative flex h-[min(21rem,var(--available-height))] w-[min(36.5rem,var(--available-width),calc(100vw-1.5rem))] overflow-hidden rounded-2xl bg-popover text-base font-medium text-popover-foreground shadow-xl ring-1 ring-foreground/10 outline-none max-[40rem]:h-[min(27.5rem,var(--available-height))] max-[40rem]:flex-col"
+            className="model-picker-popup relative flex h-[min(21rem,var(--available-height))] w-[min(36.5rem,var(--available-width),calc(100vw-1.5rem))] overflow-hidden rounded-2xl bg-popover text-base font-medium text-popover-foreground shadow-2xl ring-1 ring-foreground/15 outline-none max-[40rem]:h-[min(27.5rem,var(--available-height))] max-[40rem]:flex-col"
           >
             <Popover.Title className="sr-only">Model and effort</Popover.Title>
             <div className="flex min-h-0 min-w-0 flex-[1.25] max-[40rem]:flex-1">

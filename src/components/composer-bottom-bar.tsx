@@ -1,13 +1,24 @@
 import { Popover } from "@base-ui/react/popover";
-import { ArrowUp, GitFork, Loader2, Mic, Network, Plus, SlidersHorizontal, Square } from "lucide-react";
-import { CloudMachinePicker, ThreadExecutionMachine } from "@/components/cloud-machine-picker";
+import {
+  ArrowUp,
+  CornerDownRight,
+  GitFork,
+  ListPlus,
+  Loader2,
+  Mic,
+  Network,
+  Plus,
+  SlidersHorizontal,
+  Square,
+} from "lucide-react";
+import { ThreadExecutionMachine } from "@/components/cloud-machine-picker";
 import {
   ComposerAgentSwarmModeMenuItem,
   ComposerAttachMenuItems,
   ComposerMcpServersMenuItem,
   ComposerSkillsMenuItem,
 } from "@/components/composer-controls";
-import { NewWorktreeCheckbox } from "@/components/new-worktree-controls";
+import { WorkspaceSettingsButton } from "@/components/new-worktree-controls";
 import { PiSessionControls } from "@/components/pi-session-controls";
 import { UnifiedModelPicker } from "@/components/unified-model-picker";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -17,6 +28,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useShiftHeld } from "@/hooks/use-shift-held";
+import { resolveBusySubmitAction, type BusySubmitAction } from "@/lib/busy-submit";
 import { cn } from "@/lib/utils";
 import type {
   AgentBackendId,
@@ -59,7 +72,9 @@ export type ComposerBottomBarProps = {
   onSelectedAutoModelChange: (optionId: string) => void;
   onSelectedReasoningChange: (reasoning: ReasoningEffort) => void;
   onFastModeChange: (enabled: boolean) => void;
-  onSubmit: () => void;
+  /** Preferred action while a run is active; Shift inverts it. Defaults to queue. */
+  busySubmitAction?: BusySubmitAction;
+  onSubmit: (options?: SubmitOptions) => void;
   onStop: () => void;
 };
 
@@ -121,94 +136,89 @@ export function ComposerBottomBar(props: ComposerBottomBarProps): React.JSX.Elem
           </Button>
         )}
 
-        <div className="hidden min-w-0 items-center gap-1.5 @[600px]:flex">
-          {activeThreadId ? (
+        {activeThreadId ? (
+          <div className="hidden min-w-0 items-center gap-1.5 @[600px]:flex">
             <ThreadExecutionMachine threadId={activeThreadId} />
-          ) : (
-            <>
-              <CloudMachinePicker disabled={busy || activeBackend !== "roder"} />
-              <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
-            </>
-          )}
-        </div>
+          </div>
+        ) : (
+          <WorkspaceSettingsButton
+            machineDisabled={busy || activeBackend !== "roder"}
+            worktreeDisabled={busy || queueBusy || activeBackend !== "roder"}
+          />
+        )}
 
-        <div className="flex shrink-0 items-center @[600px]:hidden">
-          <Popover.Root>
-            <Popover.Trigger
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "icon" }),
-                "size-7 shrink-0 rounded-full text-muted-foreground data-[popup-open]:bg-accent data-[popup-open]:text-foreground",
-              )}
-              aria-label="Workspace and execution options"
-              title="Workspace and execution options"
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Positioner align="start" side="top" sideOffset={8} className="z-50">
-                <Popover.Popup
-                  aria-label="Workspace and execution options"
-                  className="flex min-w-60 flex-col gap-2.5 rounded-xl bg-popover p-3 text-base text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
-                >
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Workspace options
-                    </p>
-                    {activeThreadId ? (
-                      <ThreadExecutionMachine threadId={activeThreadId} />
-                    ) : (
-                      <>
-                        <CloudMachinePicker disabled={busy || activeBackend !== "roder"} className="max-w-full" />
-                        <NewWorktreeCheckbox disabled={busy || queueBusy || activeBackend !== "roder"} />
-                      </>
-                    )}
-                  </div>
-
-                  {hasSessionOptions && (
-                    <div
-                      data-composer-compact-secondary-options=""
-                      className="flex flex-col gap-2 border-t border-border pt-2"
-                    >
+        {activeThreadId && (
+          <div className="flex shrink-0 items-center @[600px]:hidden">
+            <Popover.Root>
+              <Popover.Trigger
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon" }),
+                  "size-7 shrink-0 rounded-full text-muted-foreground data-[popup-open]:bg-accent data-[popup-open]:text-foreground",
+                )}
+                aria-label="Workspace and execution options"
+                title="Workspace and execution options"
+              >
+                <SlidersHorizontal className="size-3.5" />
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Positioner align="start" side="top" sideOffset={8} className="z-50">
+                  <Popover.Popup
+                    aria-label="Workspace and execution options"
+                    className="flex min-w-60 flex-col gap-2.5 rounded-xl bg-popover p-3 text-base text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
+                  >
+                    <div className="flex flex-col gap-2">
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                        Session options
+                        Workspace options
                       </p>
-                      {props.isPiThread && activeThread && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm text-muted-foreground">Session tree</span>
-                          <PiSessionControls
-                            key={`compact-${activeThread.id}`}
-                            threadId={activeThread.id}
-                            turnId={activeThread.status.activeTurnId ?? null}
-                            busy={busy}
-                          />
-                        </div>
-                      )}
-                      {props.showNativeForkButton && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 w-full justify-start gap-2 rounded-lg px-2 text-sm text-foreground hover:bg-accent/60"
-                          disabled={busy || props.forking}
-                          aria-label="Fork thread"
-                          title="Fork thread into a new branch"
-                          onClick={props.onForkThread}
-                        >
-                          {props.forking ? (
-                            <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                          ) : (
-                            <GitFork className="size-3.5 shrink-0" />
-                          )}
-                          <span>Fork thread</span>
-                        </Button>
-                      )}
+                      <ThreadExecutionMachine threadId={activeThreadId} />
                     </div>
-                  )}
-                </Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
-        </div>
+
+                    {hasSessionOptions && (
+                      <div
+                        data-composer-compact-secondary-options=""
+                        className="flex flex-col gap-2 border-t border-border pt-2"
+                      >
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          Session options
+                        </p>
+                        {props.isPiThread && activeThread && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm text-muted-foreground">Session tree</span>
+                            <PiSessionControls
+                              key={`compact-${activeThread.id}`}
+                              threadId={activeThread.id}
+                              turnId={activeThread.status.activeTurnId ?? null}
+                              busy={busy}
+                            />
+                          </div>
+                        )}
+                        {props.showNativeForkButton && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-full justify-start gap-2 rounded-lg px-2 text-sm text-foreground hover:bg-accent/60"
+                            disabled={busy || props.forking}
+                            aria-label="Fork thread"
+                            title="Fork thread into a new branch"
+                            onClick={props.onForkThread}
+                          >
+                            {props.forking ? (
+                              <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                            ) : (
+                              <GitFork className="size-3.5 shrink-0" />
+                            )}
+                            <span>Fork thread</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
+        )}
 
         <div className="ml-auto flex min-w-0 shrink items-center gap-1 overflow-hidden @[520px]:gap-1.5">
           {props.isPiThread && activeThread && (
@@ -277,30 +287,65 @@ export function ComposerBottomBar(props: ComposerBottomBarProps): React.JSX.Elem
             <Mic className="size-3.5 @[520px]:size-4" />
           )}
         </Button>
-        <SubmitOrStopButton busy={busy} canSubmit={props.canSubmit} onSubmit={props.onSubmit} onStop={props.onStop} />
+        <SubmitOrStopButton
+          busy={busy}
+          queueBusy={queueBusy}
+          canSubmit={props.canSubmit}
+          busyAction={props.busySubmitAction}
+          onSubmit={props.onSubmit}
+          onStop={props.onStop}
+        />
       </div>
     </div>
   );
 }
 
+export type SubmitOptions = {
+  /** Shift was held: take the opposite of the preferred busy action. */
+  invert?: boolean;
+};
+
 export function SubmitOrStopButton(props: {
   busy: boolean;
+  queueBusy?: boolean;
   canSubmit: boolean;
-  onSubmit: () => void;
+  busyAction?: BusySubmitAction;
+  onSubmit: (options?: SubmitOptions) => void;
   onStop: () => void;
 }): React.JSX.Element {
+  const shiftHeld = useShiftHeld();
   const disabled = !props.busy && !props.canSubmit;
   const stopsActiveRun = props.busy && !props.canSubmit;
+  const preferred = props.busyAction ?? "queue";
+  const action = resolveBusySubmitAction({ preferred, inverted: shiftHeld, canSteer: props.busy });
+
+  if ((props.queueBusy ?? props.busy) && props.canSubmit) {
+    const ActionIcon = action === "steer" ? CornerDownRight : ListPlus;
+    const shortcut = props.busy && shiftHeld ? "Shift+Enter" : "Enter";
+    return (
+      <Button
+        variant="ghost"
+        className="composer-submit-button h-7 min-w-18 shrink-0 gap-1 rounded-full bg-primary px-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground @[520px]:h-8 @[520px]:px-3 @[520px]:text-base"
+        aria-label={action === "steer" ? "Steer running turn" : "Queue message"}
+        title={`${action === "steer" ? "Steer the running turn" : "Queue for after this run"} (${shortcut})`}
+        data-state={action}
+        onClick={(event) => props.onSubmit({ invert: event.shiftKey })}
+      >
+        <ActionIcon className="size-3.5 @[520px]:size-4" aria-hidden="true" />
+        <span>{action === "steer" ? "Steer" : "Queue"}</span>
+      </Button>
+    );
+  }
 
   return (
     <Button
       variant="ghost"
       size="icon"
       className="composer-submit-button size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground @[520px]:size-8"
-      aria-label={stopsActiveRun ? "Stop inference" : props.busy ? "Queue message" : "Send message"}
+      aria-label={stopsActiveRun ? "Stop inference" : "Send message"}
       disabled={disabled}
-      data-state={stopsActiveRun ? "stop" : props.busy ? "queue" : "send"}
-      onClick={stopsActiveRun ? props.onStop : props.onSubmit}
+      data-state={stopsActiveRun ? "stop" : "send"}
+      onClick={stopsActiveRun ? props.onStop : () => props.onSubmit()}
     >
       {stopsActiveRun ? (
         <Square className="size-3 fill-current @[520px]:size-3.5" />

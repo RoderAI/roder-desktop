@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
+import { nativeBrowserOverlayRef } from "@/lib/native-browser-overlays";
 import { cn } from "@/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;
@@ -39,7 +40,10 @@ export function DialogContent({
 } & { ref?: React.Ref<React.ElementRef<typeof DialogPrimitive.Popup>> }): React.JSX.Element {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Backdrop className="dialog-backdrop fixed inset-0 z-50 bg-background/70" />
+      <DialogPrimitive.Backdrop
+        ref={nativeBrowserOverlayRef}
+        className="dialog-backdrop fixed inset-0 z-50 bg-background/70"
+      />
       <DialogPrimitive.Popup
         ref={ref}
         className={cn(
