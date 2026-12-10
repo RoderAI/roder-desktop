@@ -16,7 +16,7 @@
 [roder]
 # Release version of the `roder` crate the desktop binary is built from.
 # Must stay in sync with roder-desktop-distro/Cargo.toml (enforced at build time).
-version = "0.4.51"
+version = "0.5.0"
 # Published crate that provides the roder CLI + `run_distribution` entrypoint.
 crate = "roder"
 # Binary name the Electron shell loads from resources/bin/ (see
@@ -33,7 +33,7 @@ package = "roder-desktop-distro"
 # Registry the pinned version is pulled from.
 registry = "https://crates.io"
 repository = "https://github.com/RoderAI/roder"
-tag = "roder/v0.4.51"
+tag = "roder/v0.5.0"
 # Maintainer reference checkout only. The build NEVER compiles from this path;
 # it exists so engineers can read the upstream source that the pinned crate was
 # published from.
