@@ -136,7 +136,6 @@ export type AppShellLayoutProps = {
   onSelectedExtensionPanelChange: (extensionPanel: string) => void;
   onReviewPathChange: (path: string) => void;
   onReviewScopeChange: (scope: RouteReviewScope, turnId?: string) => void;
-  onSendPrompt: (prompt: string, attachments: DesktopAttachment[]) => Promise<void>;
   onToggleSidebar: () => void;
 };
 
@@ -209,7 +208,6 @@ export function AppShellLayout({
   onSelectedExtensionPanelChange,
   onReviewPathChange,
   onReviewScopeChange,
-  onSendPrompt,
   onToggleSidebar,
 }: AppShellLayoutProps): React.JSX.Element {
   const reviewChangesAction = latestReviewChanges && {
@@ -621,7 +619,6 @@ export function AppShellLayout({
             onAttachToComposer,
             onReviewPathChange,
             onReviewScopeChange,
-            onSendPrompt,
             onSelectedExtensionPanelChange,
           })
         }

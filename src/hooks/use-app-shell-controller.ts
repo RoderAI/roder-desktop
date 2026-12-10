@@ -648,14 +648,6 @@ export function useAppShellController(): AppShellController {
 
   useEffect(() => registerOpenFilePanelListener(window, handleOpenFilePanelEvent), []);
 
-  useEffect(() => {
-    return roderIpc.onNotification((notification) => {
-      if (!isDesignCanvasNotification(notification.method)) {
-        return;
-      }
-      void setRouteSearch((current) => openWorkspacePanelTab(current, "design"), { history: "replace" });
-    });
-  }, [setRouteSearch]);
   const toggleWorkspacePanelShellOnly = useCallback(() => {
     void setRouteSearch((current) => resolveWorkspacePanelToggle(current, lastUsedPanelTabsRef.current), {
       history: "replace",
@@ -862,17 +854,10 @@ export function useAppShellController(): AppShellController {
         void setRouteSearch({ extensionPanel }, { history: "replace" }),
       onReviewPathChange: (reviewPath) => void setRouteSearch({ reviewPath }, { history: "replace" }),
       onReviewScopeChange: changeReviewScope,
-      onSendPrompt: sendPrompt,
       onSelectWorkspacePanel: selectWorkspacePanel,
       onToggleSidebar: () => void setRouteSearch({ sidebar: !sidebarOpen }, { history: "replace" }),
     },
   };
-}
-
-function isDesignCanvasNotification(method: string): boolean {
-  return (
-    method === "design/documentChanged" || method === "design/selectionChanged" || method === "design/exportCompleted"
-  );
 }
 
 function summarizeSwarmForTopBar(

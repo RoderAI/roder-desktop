@@ -264,9 +264,6 @@ export class RemoteWorkspaceService extends EventEmitter {
           if (!canFallbackToBlaxelApi(method)) {
             throw error;
           }
-          if (method.startsWith("design/") || method === "skills/list") {
-            throw error;
-          }
           console.warn(
             `[roder-remote-tunnel] ${method} fell back to direct transport: ${error instanceof Error ? error.message : String(error)}`,
           );
