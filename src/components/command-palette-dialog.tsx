@@ -9,7 +9,6 @@ import {
   FolderPlus,
   GitCompareArrows,
   Globe2,
-  LayoutTemplate,
   ListTodo,
   MessageSquare,
   MessagesSquare,
@@ -91,7 +90,6 @@ const PANEL_ITEMS: ReadonlyArray<{
   { id: "browser", label: "Browser", Icon: Globe2 },
   { id: "subagents", label: "Swarm", shortcut: { key: "S", shift: true }, Icon: Network },
   { id: "canvas", label: "Canvas", Icon: Paintbrush },
-  { id: "design", label: "Design", Icon: LayoutTemplate },
   { id: "extensions", label: "Extensions", Icon: Puzzle },
 ];
 

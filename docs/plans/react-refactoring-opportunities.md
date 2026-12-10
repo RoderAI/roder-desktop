@@ -74,6 +74,8 @@ notification -> store set -> selector -> context -> app re-render.
 
 ## 2. Design canvas (high — worst per-interaction cost in the app)
 
+Historical: Design Mode has since been removed. The freehand Canvas is a separate panel.
+
 - [x] **Decompose `design-canvas-panel.tsx` (6,927 lines)** — general-refactor (high)
   Done: split into `design-canvas-body`, `design-toolbar`, `design-layers`, `design-inspector`,
   `design-templates`, `design-import`, `design-canvas-helpers`/`-types`/`-utils`; panel is ~1,300 lines.

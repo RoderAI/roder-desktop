@@ -261,7 +261,7 @@ This feature crosses native shortcut handling, preload command typing, app-shell
 
 **Approach:** Add state for dialog visibility and a transient file-panel selection intent in the app-shell controller. When `openFileSearch` arrives through `onAppCommand`, open the dialog. When a result is selected, set the intent and call `openWorkspacePanelTab(current, "files")` with replace history, leaving route search state responsible only for opening/focusing the panel.
 
-**Patterns to follow:** `openWorkspacePanel`, `openReview`, design-canvas notification auto-open behavior, and the existing route helpers for panel tab lifecycle.
+**Patterns to follow:** `openWorkspacePanel`, `openReview`, and the existing route helpers for panel tab lifecycle.
 
 **Test scenarios:**
 

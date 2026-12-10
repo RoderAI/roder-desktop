@@ -134,10 +134,7 @@ export function createRoderRequestHandler(
     if (
       isRecord(params) &&
       isRemoteWorkspaceId(params.workspaceId) &&
-      (method.startsWith("workspace/files/") ||
-        method.startsWith("vcs/changes/") ||
-        method.startsWith("design/") ||
-        method === "skills/list")
+      (method.startsWith("workspace/files/") || method.startsWith("vcs/changes/") || method === "skills/list")
     ) {
       const remoteService = services.cloud.getRemoteWorkspaceService();
       try {

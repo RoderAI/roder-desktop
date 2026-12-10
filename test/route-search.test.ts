@@ -59,6 +59,14 @@ test("route search defaults preserve practical app layout state", () => {
   });
 });
 
+test("saved Design tabs are dropped without closing the freehand Canvas", () => {
+  expect(normalizeRouteSearch({ panelTabs: "design,canvas", panelActive: "design", panelOpen: "true" })).toMatchObject({
+    panelTabs: ["canvas"],
+    panelActive: "canvas",
+    panelOpen: true,
+  });
+});
+
 test("route search rejects unknown literals and clamps workspace panel width", () => {
   expect(
     normalizeRouteSearch({

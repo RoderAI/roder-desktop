@@ -1,14 +1,4 @@
-import {
-  Files,
-  GitCompareArrows,
-  Globe2,
-  LayoutTemplate,
-  Network,
-  Paintbrush,
-  Puzzle,
-  Settings2,
-  TerminalSquare,
-} from "lucide-react";
+import { Files, GitCompareArrows, Globe2, Network, Paintbrush, Puzzle, Settings2, TerminalSquare } from "lucide-react";
 import React, { lazy, Suspense } from "react";
 import type { NativeOverlayOcclusion, RightWorkspacePanelEntry } from "@/components/right-workspace-panel-shell";
 import type { ThreadHunkSummary } from "@/hooks/use-thread-hunk-summary";
@@ -18,14 +8,11 @@ import { currentPlatform, shortcutLabel } from "@/lib/platform-shortcuts";
 import type { RouteReviewScope, RouteWorkspacePanel } from "@/lib/route-search";
 import type { DesktopAttachment, WorkspaceRoot } from "@/types/roder";
 
-// Panels are lazy so heavyweight dependencies (xterm, the design canvas,
+// Panels are lazy so heavyweight dependencies (xterm,
 // @pierre diff/tree viewers) stay out of the initial chunk until opened.
 const TerminalPanel = lazy(() => import("@/components/terminal-panel").then((m) => ({ default: m.TerminalPanel })));
 const BrowserPanel = lazy(() => import("@/components/browser-panel").then((m) => ({ default: m.BrowserPanel })));
 const CanvasPanel = lazy(() => import("@/components/canvas-panel").then((m) => ({ default: m.CanvasPanel })));
-const DesignCanvasPanel = lazy(() =>
-  import("@/components/design-canvas/design-canvas-panel").then((m) => ({ default: m.DesignCanvasPanel })),
-);
 const ExtensionsPanel = lazy(() =>
   import("@/components/extensions/extensions-panel").then((m) => ({ default: m.ExtensionsPanel })),
 );
@@ -58,12 +45,6 @@ export const rightWorkspacePanelEntries: RightWorkspacePanelEntry[] = [
     title: "Canvas",
     description: "Sketch and annotate",
     icon: <Paintbrush />,
-  },
-  {
-    id: "design",
-    title: "Design",
-    description: "AI design canvas",
-    icon: <LayoutTemplate />,
   },
   {
     id: "review",
@@ -144,7 +125,6 @@ export type RightWorkspacePanelRenderContext = {
   onAttachToComposer: (attachment: DesktopAttachment) => void;
   onReviewPathChange: (path: string) => void;
   onReviewScopeChange: (scope: RouteReviewScope, turnId?: string) => void;
-  onSendPrompt: (prompt: string, attachments: DesktopAttachment[]) => Promise<void>;
   onSelectedExtensionPanelChange: (extensionPanel: string) => void;
 };
 
@@ -183,19 +163,6 @@ function renderPanelContent(panel: RouteWorkspacePanel, context: RightWorkspaceP
   }
   if (panel === "canvas") {
     return <CanvasPanel onAttach={context.onAttachToComposer} />;
-  }
-  if (panel === "design") {
-    const activeRoot = context.activeWorkspaceRoots.find((root) => root.id === context.activeWorkspaceRef.rootId);
-    return (
-      <DesignCanvasPanel
-        workspaceId={context.activeWorkspaceRef.workspaceId}
-        rootId={context.activeWorkspaceRef.rootId}
-        workspaceRootPath={activeRoot?.path ?? context.activeWorkspaceCwd}
-        appServerMethods={context.appServerMethods}
-        onAttach={context.onAttachToComposer}
-        onSendPrompt={context.onSendPrompt}
-      />
-    );
   }
   if (panel === "review") {
     return (

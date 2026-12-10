@@ -15,7 +15,6 @@ export const workspacePanelValues = [
   "terminal",
   "browser",
   "canvas",
-  "design",
   "extensions",
   "review",
   "files",

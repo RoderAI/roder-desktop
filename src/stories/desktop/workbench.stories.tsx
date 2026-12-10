@@ -108,7 +108,6 @@ function WorkbenchShell() {
       onSelectedExtensionPanelChange={noop}
       onReviewPathChange={noop}
       onReviewScopeChange={noop}
-      onSendPrompt={noopAsync}
       onToggleSidebar={() => setSidebarOpen((current) => !current)}
     />
   );

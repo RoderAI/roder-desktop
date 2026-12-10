@@ -3,7 +3,6 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { useState, type ReactNode } from "react";
 import { BrowserPanel } from "@/components/browser-panel";
 import { CanvasPanel } from "@/components/canvas-panel";
-import { DesignCanvasPanel } from "@/components/design-canvas/design-canvas-panel";
 import { FilePanel } from "@/components/file-panel";
 import { ReviewPanel } from "@/components/review-panel";
 import { SwarmPanel } from "@/components/swarm/swarm-panel";
@@ -11,7 +10,7 @@ import { TerminalPanel } from "@/components/terminal-panel";
 import type { HunkRecord } from "@/types/roder";
 import type { SwarmSnapshot, SwarmTabId } from "@/types/swarm";
 import type { RouteReviewScope } from "@/lib/route-search";
-import { noop, noopAsync, threads, workspace, workspacePath } from "./fixtures";
+import { noop, threads, workspace, workspacePath } from "./fixtures";
 
 const meta = { title: "Desktop/Workspace panels" } satisfies Meta;
 export default meta;
@@ -58,21 +57,6 @@ export const SketchCanvas: Story = {
     </PanelFrame>
   ),
 };
-export const DesignCanvasOffline: Story = {
-  render: () => (
-    <PanelFrame>
-      <DesignCanvasPanel
-        workspaceId={workspace.id}
-        rootId={workspace.defaultRootId}
-        workspaceRootPath={workspacePath}
-        appServerMethods={[]}
-        onAttach={noop}
-        onSendPrompt={noopAsync}
-      />
-    </PanelFrame>
-  ),
-};
-
 const hunks: HunkRecord[] = [
   {
     id: "sample-hunk",
