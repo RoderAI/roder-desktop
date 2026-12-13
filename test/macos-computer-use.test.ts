@@ -1,3 +1,4 @@
+import type { SystemPreferences } from "electron";
 import { expect, it, vi } from "vitest";
 import {
   openMacComputerUseSettings,
@@ -5,43 +6,41 @@ import {
   readMacComputerUsePermissions,
 } from "../electron/onboarding/macos-computer-use";
 
-it("only reports permissions verified under the standalone driver identity", async () => {
-  const status = { accessibility: true, screen_recording: false };
-  const check = (attribution: string) =>
-    readMacComputerUsePermissions("darwin", {
-      installed: async () => true,
-      status: async () => JSON.stringify({ ...status, source: { attribution } }),
-    });
-  expect(await check("driver-daemon")).toEqual({ installed: true, accessibility: true, screenRecording: false });
-  expect(await check("caller")).toEqual({ installed: true, accessibility: null, screenRecording: null });
-});
-
-it("distinguishes a missing driver from a driver whose status could not be read", async () => {
-  const status = async () => {
-    throw new Error("No driver daemon");
+it("checks the Desktop host without prompting", () => {
+  const checks = {
+    isTrustedAccessibilityClient: vi.fn<SystemPreferences["isTrustedAccessibilityClient"]>(() => true),
+    getMediaAccessStatus: vi.fn<SystemPreferences["getMediaAccessStatus"]>(() => "denied"),
   };
-  expect(await readMacComputerUsePermissions("darwin", { installed: async () => false, status })).toEqual({
-    installed: false,
+  expect(readMacComputerUsePermissions("darwin", checks)).toEqual({ accessibility: true, screenRecording: false });
+  expect(checks.isTrustedAccessibilityClient).toHaveBeenCalledWith(false);
+  expect(checks.getMediaAccessStatus).toHaveBeenCalledWith("screen");
+});
+
+it("preserves an independently verified screen grant if Accessibility is unavailable", () => {
+  expect(
+    readMacComputerUsePermissions("darwin", {
+      isTrustedAccessibilityClient: () => {
+        throw new Error("unavailable");
+      },
+      getMediaAccessStatus: () => "granted",
+    }),
+  ).toEqual({
     accessibility: null,
-    screenRecording: null,
-  });
-  expect(await readMacComputerUsePermissions("darwin", { installed: async () => true, status })).toEqual({
-    installed: true,
-    accessibility: null,
-    screenRecording: null,
+    screenRecording: true,
   });
 });
 
-it("never probes the driver on other platforms", async () => {
-  const installed = vi.fn<() => Promise<boolean>>(async () => true);
-  const status = vi.fn<() => Promise<string>>(async () => "{}");
-  expect(await readMacComputerUsePermissions("linux", { installed, status })).toEqual({
-    installed: false,
+it("never probes macOS permissions on other platforms", () => {
+  const checks = {
+    isTrustedAccessibilityClient: vi.fn<SystemPreferences["isTrustedAccessibilityClient"]>(),
+    getMediaAccessStatus: vi.fn<SystemPreferences["getMediaAccessStatus"]>(),
+  };
+  expect(readMacComputerUsePermissions("linux", checks)).toEqual({
     accessibility: null,
     screenRecording: null,
   });
-  expect(installed).not.toHaveBeenCalled();
-  expect(status).not.toHaveBeenCalled();
+  expect(checks.isTrustedAccessibilityClient).not.toHaveBeenCalled();
+  expect(checks.getMediaAccessStatus).not.toHaveBeenCalled();
 });
 
 it("opens only the two intended macOS settings panes", async () => {

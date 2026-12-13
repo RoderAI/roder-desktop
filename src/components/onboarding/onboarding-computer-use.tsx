@@ -28,8 +28,8 @@ export function OnboardingComputerUseStep({
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">Set up computer use</h1>
         <p className="text-base text-muted-foreground">
-          Allow the CuaDriver helper to see your screen and interact with apps. You can skip this step and return to
-          Settings → Computer use later.
+          Allow Roder to see your screen and interact with apps. You can skip this step and return to Settings →
+          Computer use later.
         </p>
       </header>
       <MacComputerUsePermissionCard onReadyChange={onReadyChange} />
