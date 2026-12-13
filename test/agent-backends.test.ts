@@ -801,7 +801,7 @@ describe("AgentBackendsManager", () => {
       ],
     });
     // Force-refresh reuses normalizeExternalBackendModels as well.
-    const agRefreshed = await manager.connectBackend("antigravity", { forceRefresh: true });
+    const agRefreshed = await manager.connectBackend("antigravity", { forceRefresh: true, notifyOnChange: true });
     expect(agRefreshed.modelCount).toBe(2);
 
     const piStatus = await manager.connectBackend("pi");
@@ -1182,6 +1182,78 @@ describe("AgentBackendsManager", () => {
     await manager.selectBackend("roder");
     expect(spawned.antigravity[1]?.stop).toHaveBeenCalledOnce();
     expect(manager.getBackendStatus("antigravity").connected).toBe(true);
+  });
+
+  it("discards cached catalogs written by a different Roder binary", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roder-backends-cache-"));
+    const storagePath = join(dir, "agent-backends.json");
+    const findRuntime = (backend: string) => (backend === "antigravity" ? "/usr/local/bin/agy" : null);
+    try {
+      const first = new AgentBackendsManager({
+        storagePath,
+        findRuntime,
+        catalogKey: () => "roder:1",
+        createClient: () => {
+          const client = new FakeBackendClient();
+          client.request.mockImplementation(async (method: string) => {
+            if (method === "model/list") {
+              return { models: [{ id: "gemini-4-neon", name: "Neon", modelProvider: "antigravity" }] };
+            }
+            throw new Error(`Unexpected method ${method}`);
+          });
+          return client;
+        },
+      });
+      await first.connectBackend("antigravity", { parkIfIdle: true });
+      await vi.waitFor(() => expect(readFileSync(storagePath, "utf8")).toContain('"catalogKey": "roder:1"'));
+
+      const same = new AgentBackendsManager({
+        storagePath,
+        findRuntime,
+        catalogKey: () => "roder:1",
+        createClient: () => new FakeBackendClient(),
+      });
+      await same.hydrate();
+      expect(same.getBackendStatus("antigravity").connected).toBe(true);
+
+      const upgraded = new AgentBackendsManager({
+        storagePath,
+        findRuntime,
+        catalogKey: () => "roder:2",
+        createClient: () => new FakeBackendClient(),
+      });
+      await upgraded.hydrate();
+      expect(upgraded.getBackendStatus("antigravity").connected).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("notifies when a refreshed catalog changes efforts without changing model ids", async () => {
+    let efforts = ["high"];
+    const onChanged = vi.fn<(snapshot: unknown) => void>();
+    const manager = new AgentBackendsManager({
+      findRuntime: (backend) => (backend === "antigravity" ? "/usr/local/bin/agy" : null),
+      onChanged,
+      createClient: () => {
+        const client = new FakeBackendClient();
+        client.request.mockImplementation(async (method: string) => {
+          if (method === "model/list") {
+            return {
+              models: [{ id: "gemini-4-neon", name: "Neon", modelProvider: "antigravity", reasoningEfforts: efforts }],
+            };
+          }
+          throw new Error(`Unexpected method ${method}`);
+        });
+        return client;
+      },
+    });
+    await manager.connectBackend("antigravity");
+    onChanged.mockClear();
+    efforts = ["low", "medium", "high", "xhigh"];
+    await manager.connectBackend("antigravity", { forceRefresh: true, notifyOnChange: true });
+    expect(onChanged).toHaveBeenCalled();
+    expect(manager.getBackendStatus("antigravity").models[0]?.reasoningEfforts).toEqual(efforts);
   });
 
   it("restores cached external backend catalogs on hydrate and invalidates when runtimePath changes", async () => {

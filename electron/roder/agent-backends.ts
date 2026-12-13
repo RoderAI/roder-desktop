@@ -5,6 +5,7 @@ import { formatModelRef, inferUpstreamProvider, parseModelRef } from "../../src/
 import { isClaudeCliSignedIn } from "../onboarding/claude-cli";
 import {
   buildPersistedBackendCatalogs,
+  catalogSignature,
   parseCachedBackendCatalogs,
   type PersistedBackendCatalogs,
 } from "./agent-backend-cache";
@@ -114,6 +115,8 @@ export type AgentBackendsManagerOptions = {
   checkClaudeAuth?: (path: string) => Promise<boolean>;
   runLogoutCommand?: (backend: ExternalAgentBackendId) => Promise<void>;
   storagePath?: string;
+  /** Identity of the Roder binary; cached catalogs from another binary are discarded. */
+  catalogKey?: () => string | null;
   onNotification?: (payload: { method: string; params: unknown }) => void;
   onChanged?: (snapshot: AgentBackendsSnapshot) => void;
   onStderr?: (backend: ExternalAgentBackendId, message: string) => void;
@@ -168,6 +171,7 @@ export class AgentBackendsManager {
   readonly #checkClaudeAuth: (path: string) => Promise<boolean>;
   readonly #runLogoutCommand?: (backend: ExternalAgentBackendId) => Promise<void>;
   readonly #storagePath?: string;
+  readonly #catalogKey: () => string | null;
   readonly #onNotification?: (payload: { method: string; params: unknown }) => void;
   readonly #onChanged?: (snapshot: AgentBackendsSnapshot) => void;
   readonly #onStderr?: (backend: ExternalAgentBackendId, message: string) => void;
@@ -193,6 +197,7 @@ export class AgentBackendsManager {
     this.#checkClaudeAuth = options.checkClaudeAuth ?? isClaudeCliSignedIn;
     this.#runLogoutCommand = options.runLogoutCommand;
     this.#storagePath = options.storagePath;
+    this.#catalogKey = options.catalogKey ?? (() => null);
     this.#onNotification = options.onNotification;
     this.#onChanged = options.onChanged;
     this.#onStderr = options.onStderr;
@@ -230,7 +235,7 @@ export class AgentBackendsManager {
           if (!entry || slot.state !== "disconnected" || slot.models.length > 0) {
             continue;
           }
-          if (this.#findRuntime(backend) === entry.runtimePath) {
+          if (this.#findRuntime(backend) === entry.runtimePath && (entry.catalogKey ?? null) === this.#catalogKey()) {
             slot.models = entry.models;
             slot.state = "connected";
             slot.lastError = null;
@@ -419,7 +424,7 @@ export class AgentBackendsManager {
     const slot = this.#slots[backend];
     const wasConnected = this.getBackendStatus(backend).connected;
     const previousState = slot.state;
-    const previousSignature = slot.models.map((model) => model.id).join(",");
+    const previousSignature = catalogSignature(slot.models);
     const runtimePath = this.#findRuntime(backend);
 
     if (!runtimePath) {
@@ -465,10 +470,7 @@ export class AgentBackendsManager {
           slot.state = "connected";
           slot.lastError = null;
           void this.#persist();
-          if (
-            options.notifyOnChange &&
-            (!wasConnected || previousSignature !== models.map((model) => model.id).join(","))
-          ) {
+          if (options.notifyOnChange && (!wasConnected || previousSignature !== catalogSignature(models))) {
             this.#emitChanged();
           }
           return this.getBackendStatus(backend);
@@ -507,10 +509,7 @@ export class AgentBackendsManager {
       slot.state = "connected";
       slot.lastError = null;
       void this.#persist();
-      if (
-        options.notifyOnChange &&
-        (!wasConnected || previousSignature !== models.map((model) => model.id).join(","))
-      ) {
+      if (options.notifyOnChange && (!wasConnected || previousSignature !== catalogSignature(models))) {
         this.#emitChanged();
       }
       return this.getBackendStatus(backend);
@@ -1205,11 +1204,15 @@ export class AgentBackendsManager {
     }
     try {
       await mkdir(dirname(this.#storagePath), { recursive: true });
-      const catalogs = buildPersistedBackendCatalogs(EXTERNAL_BACKENDS, (backend) => ({
-        state: this.#slots[backend].state,
-        runtimePath: this.#findRuntime(backend),
-        models: this.#slots[backend].models,
-      }));
+      const catalogs = buildPersistedBackendCatalogs(
+        EXTERNAL_BACKENDS,
+        (backend) => ({
+          state: this.#slots[backend].state,
+          runtimePath: this.#findRuntime(backend),
+          models: this.#slots[backend].models,
+        }),
+        this.#catalogKey(),
+      );
       const payload: PersistedBackendsState = {
         activeBackend: this.#activeBackend,
         threads: [...this.#threads.values()]
