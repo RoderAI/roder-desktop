@@ -1,4 +1,4 @@
-import { ipcMain, shell } from "electron";
+import { ipcMain, shell, systemPreferences } from "electron";
 import { homedir } from "node:os";
 import {
   cancelCodexLogin,
@@ -91,7 +91,9 @@ export function registerBackendsAndOnboardingIpcHandlers(services: MainServices)
   );
   ipcMain.handle("onboarding:environment", () => detectEnvironmentProviders(process.env));
 
-  ipcMain.handle("computerUse:macPermissions", () => readMacComputerUsePermissions(process.platform));
+  ipcMain.handle("computerUse:macPermissions", () =>
+    readMacComputerUsePermissions(process.platform, systemPreferences),
+  );
   ipcMain.handle("computerUse:openMacSettings", (_event, permission: unknown) =>
     openMacComputerUseSettings(process.platform, permission, (url) => shell.openExternal(url)),
   );

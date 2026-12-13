@@ -1,53 +1,24 @@
-import { execFile } from "node:child_process";
-import { constants } from "node:fs";
-import { access } from "node:fs/promises";
-import { promisify } from "node:util";
+import type { SystemPreferences } from "electron";
 import type { MacComputerUsePermissions } from "../../src/lib/macos-computer-use";
 
-const driver = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
-const exec = promisify(execFile);
-
-const driverChecks = {
-  installed: () =>
-    access(driver, constants.X_OK).then(
-      () => true,
-      () => false,
-    ),
-  status: async () => {
-    // Do not pass provider credentials or driver overrides to the status client.
-    const { HOME, LANG, TMPDIR } = process.env;
-    const { stdout } = await exec(driver, ["permissions", "status", "--json"], {
-      env: { HOME, LANG, TMPDIR, PATH: "/usr/bin:/bin", CUA_DRIVER_RS_TELEMETRY_ENABLED: "0" },
-      timeout: 3_000,
-      maxBuffer: 32_768,
-    });
-    return stdout;
-  },
-};
-
-export async function readMacComputerUsePermissions(
+export function readMacComputerUsePermissions(
   platform: NodeJS.Platform,
-  checks = driverChecks,
-): Promise<MacComputerUsePermissions> {
-  const installed = platform === "darwin" && (await checks.installed());
-  const unknown = { installed, accessibility: null, screenRecording: null };
-  if (!installed) return unknown;
+  checks: Pick<SystemPreferences, "isTrustedAccessibilityClient" | "getMediaAccessStatus">,
+): MacComputerUsePermissions {
+  const result: MacComputerUsePermissions = { accessibility: null, screenRecording: null };
+  if (platform !== "darwin") return result;
   try {
-    const status = JSON.parse(await checks.status()) as {
-      source?: { attribution?: unknown };
-      accessibility?: unknown;
-      screen_recording?: unknown;
-    } | null;
-    // A CLI fallback can report the launching app's grants instead of CuaDriver's.
-    if (status?.source?.attribution !== "driver-daemon") return unknown;
-    return {
-      installed,
-      accessibility: typeof status.accessibility === "boolean" ? status.accessibility : null,
-      screenRecording: typeof status.screen_recording === "boolean" ? status.screen_recording : null,
-    };
+    result.accessibility = checks.isTrustedAccessibilityClient(false);
   } catch {
-    return unknown;
+    // Screen Recording can still be checked independently.
   }
+  try {
+    const screen = checks.getMediaAccessStatus("screen");
+    if (screen !== "unknown") result.screenRecording = screen === "granted";
+  } catch {
+    // Leave unavailable status unverified.
+  }
+  return result;
 }
 
 export async function openMacComputerUseSettings(

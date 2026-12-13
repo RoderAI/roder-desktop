@@ -9,11 +9,10 @@ const items = [
     id: "accessibility",
     icon: Accessibility,
     title: "Accessibility",
-    detail: "Lets CuaDriver click and type in apps.",
+    detail: "Lets Roder click and type in apps.",
   },
-  { id: "screenRecording", icon: ScanLine, title: "Screen Recording", detail: "Lets CuaDriver capture screenshots." },
+  { id: "screenRecording", icon: ScanLine, title: "Screen Recording", detail: "Lets Roder capture screenshots." },
 ] as const;
-const setupGuide = "https://cua.ai/docs/cua-driver/quickstart";
 
 export function MacComputerUsePermissionCard({
   onReadyChange,
@@ -78,15 +77,6 @@ function PermissionCard({ onReadyChange }: { onReadyChange?: (ready: boolean) =>
     }
   }
 
-  async function openSetupGuide(): Promise<void> {
-    setOpenError(null);
-    try {
-      await window.roderDesktop.openExternal(setupGuide);
-    } catch {
-      setOpenError("Could not open the CuaDriver setup guide.");
-    }
-  }
-
   return (
     <div className="space-y-3 text-left">
       <ul
@@ -126,25 +116,16 @@ function PermissionCard({ onReadyChange }: { onReadyChange?: (ready: boolean) =>
       </ul>
       <p className="text-sm text-muted-foreground" role="status">
         {checking
-          ? "Checking CuaDriver permissions…"
+          ? "Checking Roder permissions…"
           : statusUnavailable
             ? "Could not check permissions. You can still review them in System Settings."
-            : permissions?.installed === false
-              ? "Local computer use requires the separate CuaDriver app in Applications."
-              : permissions?.accessibility == null || permissions.screenRecording == null
-                ? "Permissions not verified. Open CuaDriver and return here to check again."
-                : null}
+            : permissions?.accessibility == null || permissions.screenRecording == null
+              ? "Permissions not verified. Review Roder in System Settings."
+              : null}
       </p>
       <p className="text-sm text-muted-foreground">
-        In macOS Privacy &amp; Security, turn on access for CuaDriver. If it isn’t listed, add it from Applications. If
-        macOS asks, quit and reopen CuaDriver after granting access. This does not turn on computer use in Roder.{" "}
-        <button
-          type="button"
-          className="rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-ring"
-          onClick={() => void openSetupGuide()}
-        >
-          CuaDriver setup guide
-        </button>
+        In macOS Privacy &amp; Security, turn on access for Roder. If it isn’t listed, add it from Applications. Quit
+        and reopen Roder if macOS asks. Granting permissions does not enable computer use by itself.
       </p>
       {openError && (
         <p className="text-sm text-destructive" role="alert">
