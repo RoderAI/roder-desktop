@@ -19,7 +19,7 @@ export type CachedBackendCatalog = {
 export function roderBinaryIdentity(path: string): string | null {
   try {
     const stat = statSync(path);
-    return `${path}:${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+    return `${path}:${stat.size}:${stat.mtimeMs}`;
   } catch {
     return null;
   }
