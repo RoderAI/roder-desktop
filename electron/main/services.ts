@@ -6,6 +6,7 @@ import { BrowserManager } from "../browser/browser-manager";
 import { ChromeBridgeManager } from "../browser/chrome-bridge-manager";
 import { ExtensionCatalog } from "../extensions/catalog";
 import { ExtensionHost } from "../extensions/extension-host";
+import { roderBinaryIdentity } from "../roder/agent-backend-cache";
 import { RoderAppServerClient, resolveEmbeddedRoderBinary } from "../roder/app-server-client";
 import {
   AgentBackendsManager,
@@ -227,6 +228,13 @@ export function createMainServices(deps: MainServicesDeps): MainServices {
           },
         }),
       storagePath: join(app.getPath("userData"), "agent-backends.json"),
+      catalogKey: () => {
+        try {
+          return roderBinaryIdentity(resolveEmbeddedRoderBinary());
+        } catch {
+          return null;
+        }
+      },
       runLogoutCommand: (backend) =>
         runExternalBackendLogoutCli(backend, { roderBinaryPath: resolveEmbeddedRoderBinary(), env: process.env }),
       onNotification: (payload) => {
