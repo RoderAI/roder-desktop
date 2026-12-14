@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  findSelectedModel,
   configuredModelsFor,
   displayModelName,
   effectiveSelectedModel,
@@ -133,4 +134,22 @@ test("merges provider catalog models with supplementary dynamically listed model
     providerModels[1],
     listedModels[1],
   ]);
+});
+
+test("selected external-backend models resolve by upstream provider without shadowing exact matches", () => {
+  const neon: RoderModel = {
+    id: "gemini-4-neon",
+    name: "Gemini 4 Neon",
+    modelProvider: "antigravity",
+    upstreamProvider: "google",
+    backend: "antigravity",
+    reasoningEfforts: ["low", "medium", "high", "xhigh"],
+  };
+  const native: RoderModel = { id: "gemini-4-neon", name: "Gemini 4 Neon", modelProvider: "google" };
+  // Roder reports Antigravity selections by upstream provider.
+  expect(findSelectedModel([neon], "gemini-4-neon", "google")).toBe(neon);
+  expect(findSelectedModel([neon, native], "gemini-4-neon", "google")).toBe(native);
+  expect(findSelectedModel([neon, native], "gemini-4-neon", "antigravity")).toBe(neon);
+  expect(findSelectedModel([neon], "gemini-4-neon", "")).toBeUndefined();
+  expect(findSelectedModel([neon], "gemini-4-carbon", "google")).toBeUndefined();
 });

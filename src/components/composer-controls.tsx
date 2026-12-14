@@ -38,7 +38,7 @@ import { ProviderLogo } from "@/components/provider-logo";
 import { modelLogoProvider } from "@/lib/model-logo-provider";
 import { backendDisplayName } from "@/components/agent-backend-picker";
 import { formatModelRef } from "@/lib/model-ref";
-import { reasoningEffortsFor, resolveReasoningEffort, visibleModelsFor } from "@/lib/roder-models";
+import { findSelectedModel, reasoningEffortsFor, resolveReasoningEffort, visibleModelsFor } from "@/lib/roder-models";
 import {
   buildModelPickerGroups,
   chooseModelPickerItem,
@@ -218,8 +218,8 @@ export function useModelPickerSelection({
   );
   const autoItems = routingOptions.map((option) => ({ type: "auto" as const, option }));
   const selectedModelItem =
-    visibleModels.find((model) => model.id === selectedModel && model.modelProvider === selectedModelProvider) ??
-    catalogModels.find((model) => model.id === selectedModel && model.modelProvider === selectedModelProvider) ??
+    findSelectedModel(visibleModels, selectedModel, selectedModelProvider) ??
+    findSelectedModel(catalogModels, selectedModel, selectedModelProvider) ??
     (!selectedModelProvider ? visibleModels.find((model) => model.id === selectedModel) : undefined) ??
     // Keep the name of a current model whose provider lost its credentials; it is no longer listed.
     providers
