@@ -45,16 +45,22 @@ export function codexLogLimitsReader(roots: string[]): () => Promise<CodexLogLim
 
 /**
  * `RODER_DESKTOP_PLAN_LIMITS_FIXTURE` names a JSON file `{ "claude": <usage body>, "codex": <usage
- * body>, "claudePlan": "Max 20×" }`. Its bodies stand in for both providers, so screenshots and
- * end-to-end runs show plan limits without reading a login or using the network.
+ * body>, "claudePlan": "Max 20×", "claudeStatus": 401, "codexStatus": 503 }`. Its bodies (or
+ * statuses, when set) stand in for both providers, so screenshots and end-to-end runs show plan
+ * limits without reading a login or using the network. The file is read for every request, so a
+ * run can change the replies while the app is open.
  */
 function fixtureService(path: string, cacheFile: string | undefined): PlanLimitsService {
-  const fixture = readFile(path, "utf8").then((text) => JSON.parse(text) as Record<string, unknown>);
+  const fixture = async () => JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
   const fetch: UsageFetch = async (url) => {
-    const body = (await fixture)[url === CLAUDE_USAGE_URL ? "claude" : url === CODEX_USAGE_URL ? "codex" : ""];
+    const name = url === CLAUDE_USAGE_URL ? "claude" : url === CODEX_USAGE_URL ? "codex" : "";
+    const replies = await fixture();
+    const body = replies[name];
+    const set = replies[`${name}Status`];
+    const status = typeof set === "number" ? set : body === undefined ? 404 : 200;
     return {
-      ok: body !== undefined,
-      status: body === undefined ? 404 : 200,
+      ok: status >= 200 && status < 300,
+      status,
       headers: { get: () => null },
       json: async () => body,
     };
@@ -63,7 +69,7 @@ function fixtureService(path: string, cacheFile: string | undefined): PlanLimits
     fetch,
     cacheFile,
     readClaudeLogin: async () => {
-      const plan = (await fixture).claudePlan;
+      const plan = (await fixture()).claudePlan;
       return { login: { token: "fixture", plan: typeof plan === "string" ? plan : null }, problem: null };
     },
     readCodexLogin: async () => ({ login: { token: "fixture" }, problem: null }),

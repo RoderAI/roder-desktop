@@ -511,7 +511,7 @@ export function PlanLimitCard({ provider, now }: { provider: PlanLimitProvider; 
         )
       ) : null}
       {provider.readAt ? (
-        <p className="mt-auto text-xs font-normal text-muted-foreground">
+        <p className="mt-auto text-xs font-normal text-muted-foreground" data-plan-limits-source="">
           {provider.source === "log" ? "From the newest session log" : "Live"} · {readTime(provider.readAt, now)}
         </p>
       ) : provider.message ? null : (

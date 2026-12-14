@@ -39,6 +39,9 @@ const realLogs = {
 const synthetic = !realLogs.claude && !realLogs.codex;
 const realLogins = args["real-logins"] === true;
 const realHome = homedir();
+/** Reset times in the plan limits fixture count from here, so a rewrite keeps the same windows. */
+const fixtureNow = Date.now();
+let planLimitsCheckedAt = 0;
 const page$ = "[data-usage-page]";
 const minutes = (n) => n * 60_000;
 
@@ -304,8 +307,8 @@ function linkRealLogins() {
 }
 
 /** Canned provider replies for the plan limits section. */
-function writePlanLimitsFixture() {
-  const now = Date.now();
+function writePlanLimitsFixture(overrides = {}) {
+  const now = fixtureNow;
   const fixture = {
     claudePlan: "Max 20×",
     claude: {
@@ -327,6 +330,7 @@ function writePlanLimitsFixture() {
         },
       },
     },
+    ...overrides,
   };
   const path = join(sandbox.root, "plan-limits-fixture.json");
   writeFileSync(path, JSON.stringify(fixture));
@@ -555,28 +559,7 @@ async function run() {
 
   await step("Plan limits show Claude Code's and Codex's windows", async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
-    const cards = await waitFor(
-      "the plan limit windows",
-      () =>
-        page.evaluate(() => {
-          const section = document.querySelector('[data-usage-section="limits"]');
-          if (!section || section.textContent.includes("Checking…")) return null;
-          const cards = Object.fromEntries(
-            [...section.querySelectorAll("[data-plan-limits]")].map((card) => [
-              card.dataset.planLimits,
-              {
-                plan: card.querySelector(".truncate")?.textContent.trim() ?? "",
-                windows: [...card.querySelectorAll("[data-plan-limit-window]")].map((row) =>
-                  row.textContent.trim().replace(/\s+/g, " "),
-                ),
-                message: card.querySelector("[data-plan-limits-message]")?.textContent.trim() ?? "",
-              },
-            ]),
-          );
-          return cards["claude-code"] && cards.codex ? cards : null;
-        }),
-      { timeoutMs: 30_000 },
-    );
+    const cards = await planLimits();
     await page.evaluate(() => document.querySelector('[data-usage-section="limits"]').scrollIntoView());
     await sleep(300);
     await shot("07-usage-plan-limits");
@@ -592,13 +575,50 @@ async function run() {
         cards.codex.windows[0]?.startsWith("Session18% used") && cards.codex.windows[1]?.startsWith("Weekly84% used"),
         `Codex's windows are ${JSON.stringify(cards.codex.windows)}`,
       );
+      check(claude.source.startsWith("Live") && cards.codex.source.startsWith("Live"), "A reading is not marked Live");
     }
-    return Object.entries(cards)
-      .map(
-        ([id, card]) =>
-          `${id}: ${card.plan}; ${card.windows.join(", ") || "no windows"}${card.message ? `; ${card.message}` : ""}`,
-      )
-      .join(" | ");
+    return describePlanLimits(cards);
+  });
+
+  await step("Plan limits: a refresh within 30 seconds does not ask the providers again", async () => {
+    if (realLogins) return "skipped with real logins";
+    // The page asked when it opened, more than 30 seconds ago: this refresh asks again.
+    await refreshAndSettle();
+    await planLimits();
+    planLimitsCheckedAt = Date.now();
+    // From here on the providers reject Claude Code's token and OpenAI is down.
+    writePlanLimitsFixture({ claudeStatus: 401, codexStatus: 503 });
+    await refreshAndSettle();
+    check(Date.now() - planLimitsCheckedAt < 30_000, "The second refresh came more than 30 seconds later");
+    const cards = await planLimits();
+    check(
+      !cards["claude-code"].message && !cards.codex.message,
+      `The providers were asked again within 30 seconds: ${describePlanLimits(cards)}`,
+    );
+    return describePlanLimits(cards);
+  });
+
+  await step("Plan limits: a rejected token and an outage keep the last reading and say why", async () => {
+    if (realLogins) return "skipped with real logins";
+    await sleep(Math.max(0, planLimitsCheckedAt + 31_000 - Date.now()));
+    await refreshAndSettle();
+    const cards = await planLimits((next) => next["claude-code"].message && next.codex.message);
+    const claude = cards["claude-code"];
+    check(
+      claude.message === "Session expired — it refreshes the next time claude runs. Open Claude Code to refresh it.",
+      `Claude Code says "${claude.message}"`,
+    );
+    check(claude.windows[0]?.startsWith("Session42% used"), "Claude Code's last reading is gone");
+    check(
+      cards.codex.message.startsWith("OpenAI is having trouble (503) — retrying in"),
+      `Codex says "${cards.codex.message}"`,
+    );
+    check(cards.codex.windows[1]?.startsWith("Weekly84% used"), "Codex's last reading is gone");
+    await page.evaluate(() => document.querySelector('[data-usage-section="limits"]').scrollIntoView());
+    await sleep(300);
+    await shot("08-usage-plan-limits-errors");
+    writePlanLimitsFixture();
+    return describePlanLimits(cards);
   });
 
   await step("Refresh picks up usage appended to a log", async () => {
@@ -640,6 +660,51 @@ async function run() {
     );
     return compare(state, want, "cost");
   });
+}
+
+/** The Plan limits cards, once the section has finished checking and `done` holds. */
+function planLimits(done = () => true) {
+  return waitFor(
+    "the plan limit windows",
+    async () => {
+      const cards = await page.evaluate(() => {
+        const section = document.querySelector('[data-usage-section="limits"]');
+        if (!section || section.textContent.includes("Checking…")) return null;
+        const text = (node) => node?.textContent.trim().replace(/\s+/g, " ") ?? "";
+        return Object.fromEntries(
+          [...section.querySelectorAll("[data-plan-limits]")].map((card) => [
+            card.dataset.planLimits,
+            {
+              plan: text(card.querySelector(".truncate")),
+              windows: [...card.querySelectorAll("[data-plan-limit-window]")].map(text),
+              message: text(card.querySelector("[data-plan-limits-message]")),
+              source: text(card.querySelector("[data-plan-limits-source]")),
+            },
+          ]),
+        );
+      });
+      return cards?.["claude-code"] && cards.codex && done(cards) ? cards : null;
+    },
+    { timeoutMs: 30_000 },
+  );
+}
+
+function describePlanLimits(cards) {
+  return Object.entries(cards)
+    .map(
+      ([id, card]) =>
+        `${id}: ${card.plan}; ${card.windows.join(", ") || "no windows"}${card.message ? `; ${card.message}` : ""}`,
+    )
+    .join(" | ");
+}
+
+/** Presses the page's refresh button and waits for the report and plan limits to settle. */
+async function refreshAndSettle() {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await settled(() => true);
+  await page.evaluate(() => document.querySelector('[aria-label="Refresh usage"]').click());
+  await sleep(500);
+  await settled(() => true);
 }
 
 async function step(title, body) {
