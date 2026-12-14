@@ -58,6 +58,23 @@ export function selectedModelProvider(
   return selectedModelRecord(models, selectedModel, preferredProvider)?.modelProvider;
 }
 
+/**
+ * Find the selected model, exact provider first. External-backend models list the
+ * backend (e.g. `antigravity`) as `modelProvider`, while Roder reports their
+ * selection by upstream provider (e.g. `google`), so fall back to that.
+ */
+export function findSelectedModel<T extends Pick<RoderModel, "id" | "modelProvider" | "upstreamProvider">>(
+  models: readonly T[],
+  selectedModel: string,
+  provider: string,
+): T | undefined {
+  const byId = models.filter((model) => model.id === selectedModel);
+  return (
+    byId.find((model) => model.modelProvider === provider) ??
+    (provider ? byId.find((model) => model.upstreamProvider === provider) : undefined)
+  );
+}
+
 export function modelKey(model: Pick<RoderModel, "id" | "modelProvider">): string {
   return `${model.modelProvider || "roder"}:${model.id}`;
 }
