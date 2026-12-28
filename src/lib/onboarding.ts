@@ -85,6 +85,7 @@ export type ProviderSetupKind =
 export const oauthLoginMethods: Readonly<Record<string, string>> = {
   supergrok: "auth/supergrok/login",
   "kimi-code": "auth/kimi-code/login",
+  "roder-cloud": "auth/roder-cloud/login",
 };
 
 export function providerSetupKind(provider: Pick<ProviderDescriptor, "id" | "authType">): ProviderSetupKind {
@@ -126,7 +127,7 @@ export function isProviderReady(provider: ProviderDescriptor, claudeCli: ClaudeC
   return provider.authenticated === true;
 }
 
-export const featuredProviderIds = ["claude-code", "codex", "antigravity", "supergrok", "opencode"] as const;
+export const featuredProviderIds = ["claude-code", "codex", "antigravity", "supergrok", "roder-cloud", "opencode"] as const;
 
 export function groupProvidersForOnboarding(providers: ProviderDescriptor[]): {
   featured: ProviderDescriptor[];
@@ -186,6 +187,7 @@ const signedInProviderTitles: Readonly<Record<string, string>> = {
   antigravity: "Antigravity",
   supergrok: "xAI",
   "kimi-code": "Kimi Code",
+  "roder-cloud": "Roder Cloud",
 };
 
 /**
