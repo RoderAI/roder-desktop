@@ -27,6 +27,12 @@ export const providerCopy: Readonly<Record<string, ProviderCopy>> = {
     method: "SuperGrok sign-in",
     signInLabel: "Sign in with SuperGrok",
   },
+  "roder-cloud": {
+    title: "Roder Cloud",
+    description: "Many models, paid as you go with Roder Cloud credit.",
+    method: "Roder Cloud sign-in",
+    signInLabel: "Sign in with Roder Cloud",
+  },
   opencode: {
     title: "OpenCode Zen",
     description: "A curated set of coding models behind one OpenCode API key.",

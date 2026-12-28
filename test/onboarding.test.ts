@@ -175,6 +175,7 @@ describe("providerSetupKind", () => {
     expect(providerSetupKind({ id: "antigravity", authType: "oauth" })).toBe("antigravity-login");
     expect(providerSetupKind({ id: "supergrok", authType: "oauth" })).toBe("oauth-rpc");
     expect(providerSetupKind({ id: "kimi-code", authType: "oauth" })).toBe("oauth-rpc");
+    expect(providerSetupKind({ id: "roder-cloud", authType: "oauth" })).toBe("oauth-rpc");
     expect(providerSetupKind({ id: "opencode", authType: "api_key" })).toBe("api-key");
   });
 
